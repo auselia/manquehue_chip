@@ -183,6 +183,9 @@ set lef_text [read $lef_fh]
 close $lef_fh
 regsub -all {LAYER OVERLAP\n  TYPE OVERLAP ;\nEND OVERLAP\n\n?} $lef_text "" lef_text
 regsub -all {    LAYER OVERLAP ;\n(?:      [^\n]*\n)+} $lef_text "" lef_text
+# Magic loses points of a long POLYGON line: at most 8 points per line (lib/lef_wrap.tcl)
+source [file dirname [info script]]/lib/lef_wrap.tcl
+set lef_text [lef_wrap_polygons $lef_text]
 set lef_fh [open $LEF_OUT w]
 puts -nonewline $lef_fh $lef_text
 close $lef_fh

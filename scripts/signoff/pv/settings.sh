@@ -14,8 +14,9 @@ DRC_HOME=${DRC_HOME-$HOME/Documents/gf180_drc_lvs/drc/}
 GF180MCU_OPT=${GF180MCU_OPT-C}
 # KLayout run mode: flat, deep or tiling
 DRC_RUN_MODE=${DRC_RUN_MODE-flat}
-# More run_drc.py options, for example DRC_EXTRA="--antenna --density"
-DRC_EXTRA=${DRC_EXTRA---thr=6}
+# More run_drc.py options, for example DRC_EXTRA="--thr=6 --antenna --density". The antenna deck runs by default:
+# the parent chip precheck runs it on the whole croc_soc layout (two Metal2 nets over the limit in v1.1).
+DRC_EXTRA=${DRC_EXTRA---thr=6 --antenna}
 # Set here, so that a PDK_ROOT of the Synopsys flow does not change the deck
 _h=${DRC_HOME%/}; DRC_PDK_ROOT=${DRC_PDK_ROOT-${_h%/*}/}; DRC_PDK=${DRC_PDK-${_h##*/}}
 

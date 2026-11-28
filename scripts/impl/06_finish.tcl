@@ -15,6 +15,13 @@ finish_sram_clk_buffers
 finish_scan_hold_fix
 # Weak drivers over max transition or max capacitance: next drive strength (or a buf_4), then route_eco.
 finish_drv_fix
+# Antenna ECO: the KLayout deck (ANT.16) and FC compute the metal ratio differently. At metal_ratio 360
+# (lib/tech_setup.tcl) two Metal2 nets that FC passed came out at 412 and 416 in the deck (limit 400). A tighter
+# rule here, then an incremental detail route repairs the nets over it (layer jumpers).
+set ANTENNA_ECO_METAL_RATIO 300
+define_antenna_rule -mode 4 -diode_mode 2 -metal_ratio $ANTENNA_ECO_METAL_RATIO -cut_ratio 20
+route_detail -incremental true -initial_drc_from_input true
+check_routes -antenna true -drc false -open_net false
 
 # Fillers: decap fillers first, at 20 % of the free area, then plain fillers
 
@@ -216,3 +223,6 @@ source [file dirname [info script]]/lib/dft_spec.tcl
 create_test_protocol
 dft_drc
 write_test_protocol -output [file join $RUN_DIR "${TOP_MODULE}.stil"]
+
+# The LEF again, from the finish block, with the hierarchical antenna properties for the parent flow
+source [file dirname [info script]]/lib/antenna_lef.tcl

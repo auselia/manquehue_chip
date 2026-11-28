@@ -2,7 +2,7 @@
 # Summary of the sign-off of a run: PrimeTime STA, design rules, Formality, KLayout LVS and DRC
 # Author: Nicolás Villegas - Universidad de los Andes, Chile
 # usage: scripts/signoff/signoff_summary.py      (env: RUN, default outputs/latest; CHECKS_OUT; DRC_WAIVED)
-# in:  <run>/sta_pt/*.rpt, <run>/lec_fm/report_verification_status.rpt, <run>/lvs/*.lyrdb, <run>/*_drc_*.lyrdb
+# in:  <run>/sta_pt/*.rpt, <run>/lec_fm/report_verification_status.rpt, <run>/lvs/*.lyrdb, <run>/*_drc_*.lyrdb, <run>/*_antenna_*.lyrdb
 # out: <run>/checks/signoff/summary.txt ("key: value" lines, the last one status: PASS or FAIL)
 import datetime
 import glob
@@ -109,6 +109,14 @@ def drc_errors(run):
     return str(len(items) - waived), waived
 
 
+def antenna_errors(run):
+    """Items of the KLayout antenna database of the run (DRC_EXTRA has --antenna by default)."""
+    lyrdb = first_file(run + "/*_antenna_*.lyrdb")
+    if not lyrdb:
+        return "n/a"
+    return str(sum(1 for line in read_lines(lyrdb) if "<item>" in line))
+
+
 def main():
     run = os.path.realpath(os.environ.get("RUN") or REPO + "/outputs/latest")
     if not os.path.isdir(run):
@@ -123,9 +131,10 @@ def main():
     lec = lec_failing_points(run)
     lvs = lvs_errors(run)
     drc, drc_waived = drc_errors(run)
+    antenna = antenna_errors(run)
 
     clock_slacks = list(setup.values()) + list(hold.values())
-    passed = (all(s != "" and float(s) >= 0 for s in clock_slacks) and lec == "0" and lvs == "0" and drc == "0"
+    passed = (all(s != "" and float(s) >= 0 for s in clock_slacks) and lec == "0" and lvs == "0" and drc == "0" and antenna == "0"
               and groups_failing == "none" and drv == "0")
 
     commit = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
@@ -143,6 +152,7 @@ def main():
         ("lec_failing_points", lec),
         ("lvs_errors", lvs),
         ("drc_errors", drc),
+        ("antenna_errors", antenna),
         ("drc_waived", f"{drc_waived} ({DRC_WAIVED}, inside the PDK SRAM)"),
         ("status", "PASS" if passed else "FAIL"),
     ]

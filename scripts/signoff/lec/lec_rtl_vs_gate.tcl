@@ -36,6 +36,11 @@ set_svf -ordered $SVF_FILE
 # One power domain and no UPF: the supply connections are the job of LVS. set_top stops without these (FM-565, FM-619).
 set_app_var hdlin_error_on_supply_type_port false
 set_app_var hdlin_allow_partial_pg_netlist true
+# The I2C FSMs (i2c_master_byte_ctrl, i2c_master_bit_ctrl) use // synopsys full_case parallel_case. Synthesis
+# honors them. Formality ignores them by default and then reports 32 false failing points. Interpret them as synthesis does.
+set_app_var hdlin_ignore_full_case false
+set_app_var hdlin_ignore_parallel_case false
+set_mismatch_message_filter -warn FMR_ELAB-115
 # Undriven RTL signals (an unused OBI response slot) take the value that synthesis gives them, not a free value
 set verification_set_undriven_signals SYNTHESIS
 # The latch clock gates of Fusion Compiler are not in the RTL. Without this every flop behind a gate fails.

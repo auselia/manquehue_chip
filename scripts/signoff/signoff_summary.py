@@ -82,10 +82,13 @@ def unconstrained_endpoints(sta_dir):
 
 
 def lec_failing_points(run):
-    for line in read_lines(run + "/lec_fm/report_verification_status.rpt"):
-        failing = re.match(r"Failing \(not equivalent\) *(\d*)", line)
-        if failing:
-            return failing.group(1)
+    """Failing compare points (the TOTAL column). "0" only if Formality also says Verification SUCCEEDED."""
+    lines = read_lines(run + "/lec_fm/report_verification_status.rpt")
+    succeeded = any("Verification SUCCEEDED" in line for line in lines)
+    for line in lines:
+        if line.startswith("Failing (not equivalent)"):
+            total = line.split()[-1]
+            return total if succeeded or total != "0" else "status not SUCCEEDED"
     return "n/a"
 
 

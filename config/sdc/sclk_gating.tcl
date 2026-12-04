@@ -14,6 +14,14 @@ proc sclk_mux_no_gating_check {} {
   # every combinational cell after gclk: the inverter, the mux gates, the bus mux and the buffers to the pad. The
   # inverter can come before the gates that the check is on.
   set cells [filter_collection [all_fanout -from $nets -only_cells -flat] "is_combinational == true"]
+  # and every combinational cell on the way to the SCK pad: synthesis can build the bus mux (rf_own_q, radio or ADC)
+  # with gates that are not after gclk. Its select also changes only while both clocks are idle (rf_spi waits for the
+  # bus grant with CS high and SCLK at CPOL).
+  set sck [get_ports -quiet spi_sck_o]
+  if {[sizeof_collection $sck] > 0} {
+    set cells [add_to_collection -unique $cells \
+        [filter_collection [all_fanin -to $sck -only_cells -flat -trace_arcs all] "is_combinational == true"]]
+  }
   if {[sizeof_collection $cells] == 0} { return }
   set_disable_clock_gating_check $cells
   puts "INFO: no clock gating check on [sizeof_collection $cells] cell(s) of the ADC SCLK mux"

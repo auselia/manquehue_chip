@@ -500,7 +500,9 @@ module obi_uart_rx import obi_uart_pkg::*; #()
         2'b11: tl_characters = 4'b1110; // 14 Characters
       endcase
 
-      if (tl_characters <= fifo_usage) begin
+      // croc: count the byte in the RHR too, as a 16550 does. The FIFO moves its first byte to the RHR at once, so
+      // fifo_usage alone was one short: at level 1 the trigger was a 1-cycle pulse, at level 4 it came one byte late.
+      if ({1'b0, tl_characters} <= ({1'b0, fifo_usage} + 5'(rhr_full_q))) begin
         trigger_o = 1'b1;
       end
       //------------------------------------------------------------------------------------------

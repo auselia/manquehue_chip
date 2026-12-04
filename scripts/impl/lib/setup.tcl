@@ -50,8 +50,9 @@ set REFERENCE_LIBRARY [list \
 ]
 
 # The macro outline, and its lower-left corner in the AC3E die (the pins face their pads from there, 02_floorplan.tcl)
-# The top stays at 2202.32: the DC-DC layouts start there (and in DCDC_KEEPOUTS).
-set CROC_MACRO_SIZE     {1120 1810}
+# The top stays at 2202.32: the DC-DC layouts start there (and in DCDC_KEEPOUTS). The width (2030 sites of 0.56 um)
+# takes 16.8 um of the chip tie-cell column east of croc_soc: its east edge is at 1528.8, the chip core ends at 1544.
+set CROC_MACRO_SIZE     {1136.8 1810}
 set CROC_MACRO_LL       {392 392}
 # Free core margin (um) in the order of initialize_floorplan -core_offset: left, top, right, bottom (checked on the
 # floorplan of 2026-11-25). No ring, so the mesh runs to the edge. The top keeps 25 um: the DC-DC Metal2 runs in that

@@ -132,8 +132,10 @@ puts [format "INFO: pins placed, largest distance from the pad target %.2f um" $
 shape_blocks
 
 set all_macros [get_cells -hierarchical -filter "is_hard_macro && !is_physical_only && ref_name =~ gf180mcu_fd_ip_sram__*"]
-create_keepout_margin -type hard_macro -outer {10 10 10 10} $all_macros
-create_keepout_margin -type hard -outer {10 10 10 10} $all_macros
+# Keepout {left bottom right top} in the frame of the SRAM cell: 10 um on the bottom, where all its signal pins are
+# (y 0 to 5 in its LEF), 5 um on the other sides. The SRAM ring (Metal4/Metal5, 5 to 10 um out) is above the cells.
+create_keepout_margin -type hard_macro -outer {5 10 5 5} $all_macros
+create_keepout_margin -type hard -outer {5 10 5 5} $all_macros
 
 # Partial placement blockage where the channel between the SRAM columns meets the gap between the rows: nearly all
 # routing DRCs of the macro were there (x 496 to 620, y 1164 to 1293), and the router could not clear them.

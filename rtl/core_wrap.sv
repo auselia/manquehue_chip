@@ -77,7 +77,10 @@ module core_wrap import croc_pkg::*; #() (
   input  logic        fetch_enable_i,
 
   // core_busy_o: power-management hint to the SoC; drive 1'b0 if not available
-  output logic        core_busy_o
+  output logic        core_busy_o,
+
+  // debug_halted_o: the core is in debug mode (halted by the debugger), for the watchdog
+  output logic        debug_halted_o
 );
 
   // CVE2: debug halt/exception vectors are provided as runtime inputs.
@@ -167,7 +170,7 @@ module core_wrap import croc_pkg::*; #() (
 
     // Debug Interface
     .debug_req_i,
-    .debug_halted_o      (),
+    .debug_halted_o,
     .dm_halt_addr_i      ( DebugHaltAddress      ),
     .dm_exception_addr_i ( DebugExceptionAddress ),
     .crash_dump_o        (),

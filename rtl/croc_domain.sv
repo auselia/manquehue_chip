@@ -49,7 +49,12 @@ module croc_domain import croc_pkg::*; #(
 
   input  logic [NumExternalIrqs-1:0] interrupts_i,
   output logic core_busy_o,
-  output logic ndmreset_o      // debug-module system reset (ndmreset), for the user domain
+  output logic ndmreset_o,     // debug-module or watchdog system reset, for the user domain
+
+  // pin control (obi_pinctrl): croc_soc applies them to the pins
+  output logic [11:0] pinmux_o, // 1: dedicated pin k is GPIO 7 + k
+  output logic [3:0]  pwm_o,    // PWM channels
+  output logic [3:0]  pwm_en_o  // 1: PWM channel i drives GPIO pad i
 );
 
   // -----------------
@@ -65,8 +70,11 @@ module croc_domain import croc_pkg::*; #(
   // module that controls it, or the debugger loses its own target.
   logic ndmreset;
   logic sys_rst_n;
-  assign sys_rst_n = rst_ni & ~ndmreset;
-  assign ndmreset_o = ndmreset;
+  // The watchdog (obi_wdt) resets the same as ndmreset. It runs on rst_ni, so its status survives its own reset.
+  // In test mode the watchdog cannot reset (scan shifts its flops).
+  logic wdt_rst, debug_halted;
+  assign sys_rst_n = rst_ni & ~ndmreset & ~(wdt_rst & ~testmode_i);
+  assign ndmreset_o = ndmreset | (wdt_rst & ~testmode_i);
 
   // interrupts (irqs)
   logic clint_timer_irq;
@@ -204,6 +212,10 @@ module croc_domain import croc_pkg::*; #(
   // Timer periph bus
   sbr_obi_req_t timer_obi_req;
   sbr_obi_rsp_t timer_obi_rsp;
+  sbr_obi_req_t pinctrl_obi_req;
+  sbr_obi_rsp_t pinctrl_obi_rsp;
+  sbr_obi_req_t wdt_obi_req;
+  sbr_obi_rsp_t wdt_obi_rsp;
 
   // iDMA periph bus
   sbr_obi_req_t idma_obi_cfg_req;
@@ -232,6 +244,10 @@ module croc_domain import croc_pkg::*; #(
   assign all_periph_obi_rsp[PeriphI2c]     = i2c_obi_rsp;
   assign timer_obi_req                     = all_periph_obi_req[PeriphTimer];
   assign all_periph_obi_rsp[PeriphTimer]   = timer_obi_rsp;
+  assign pinctrl_obi_req                   = all_periph_obi_req[PeriphPinctrl];
+  assign all_periph_obi_rsp[PeriphPinctrl] = pinctrl_obi_rsp;
+  assign wdt_obi_req                       = all_periph_obi_req[PeriphWdt];
+  assign all_periph_obi_rsp[PeriphWdt]     = wdt_obi_rsp;
   assign idma_obi_cfg_req                  = all_periph_obi_req[PeriphiDMA];
   assign all_periph_obi_rsp[PeriphiDMA]    = idma_obi_cfg_rsp;
   assign clint_obi_req                     = all_periph_obi_req[PeriphClint];
@@ -274,7 +290,8 @@ module croc_domain import croc_pkg::*; #(
 
     .debug_req_i    ( debug_req    ),
     .fetch_enable_i ( fetch_enable ),
-    .core_busy_o    ( core_busy_o  )
+    .core_busy_o    ( core_busy_o  ),
+    .debug_halted_o ( debug_halted )
   );
 
   // -----------------
@@ -721,6 +738,33 @@ module croc_domain import croc_pkg::*; #(
     .obi_rsp_o  ( timer_obi_rsp ),
     .expired_o  ( obi_timer_irq ),
     .overflow_o ()
+  );
+
+  // Pin control: pin mux of the dedicated pins and PWM (rtl/obi_pinctrl)
+  obi_pinctrl #(
+    .obi_req_t ( sbr_obi_req_t ),
+    .obi_rsp_t ( sbr_obi_rsp_t )
+  ) i_obi_pinctrl (
+    .clk_i,
+    .rst_ni    ( sys_rst_n       ),
+    .obi_req_i ( pinctrl_obi_req ),
+    .obi_rsp_o ( pinctrl_obi_rsp ),
+    .pinmux_o,
+    .pwm_o,
+    .pwm_en_o
+  );
+
+  // Watchdog (rtl/obi_wdt): on the external reset only, so its status survives the reset it makes
+  obi_wdt #(
+    .obi_req_t ( sbr_obi_req_t ),
+    .obi_rsp_t ( sbr_obi_rsp_t )
+  ) i_obi_wdt (
+    .clk_i,
+    .rst_ni,
+    .debug_halted_i ( debug_halted ),
+    .obi_req_i      ( wdt_obi_req  ),
+    .obi_rsp_o      ( wdt_obi_rsp  ),
+    .rst_o          ( wdt_rst      )
   );
 
   // Bootrom

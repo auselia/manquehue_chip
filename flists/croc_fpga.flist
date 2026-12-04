@@ -224,6 +224,8 @@
 ../rtl/gpio/gpio.sv
 ../rtl/clint/clint.sv
 ../rtl/obi_timer/obi_timer.sv
+../rtl/obi_pinctrl/obi_pinctrl.sv
+../rtl/obi_wdt/obi_wdt.sv
 ../rtl/croc_domain.sv
 # ---- AE-FFT accelerator (fft_hwpe) ----
 ../rtl/user_domain/fft/fft_cos_rom.sv

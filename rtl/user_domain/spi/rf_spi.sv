@@ -17,7 +17,8 @@
 //
 // Register map (word offsets of the radio block, byte offsets 0x000 + 4 x word):
 //   0 RF_CTRL       RW    [0] EN [1] SW_RST (W1, self-clearing, flushes both FIFOs) [2] CPOL [3] CPHA
-//                         [15:8] CLKDIV [19:16] CS_SETUP
+//                         [15:8] CLKDIV [19:16] CS_SETUP [20] NO_CS (the chip select pin stays high: use a GPIO as
+//                         the chip select of another device, with the pin mux)
 //   1 RF_STATUS     RO    [0] BUSY [1] TX_EMPTY [2] TX_FULL [3] RX_EMPTY [4] RX_FULL [15:8] TX_LEVEL [23:16] RX_LEVEL
 //   2 RF_CMD        WO    [11:0] NBYTES (1 to 4095) [12] KEEP_CS. Ignored while BUSY or EN = 0.
 //   3 RF_DATA       RW    write: push the byte of the lowest enabled byte lane. read: pop one RX byte, bits [7:0]
@@ -60,7 +61,7 @@ module rf_spi (
                          RegIrqSt = 6'd5, RegPins = 6'd6, RegErr = 6'd7;
 
   // ------------------------------------------------------------------------------------------------ registers
-  logic        en_q, cpol_q, cpha_q;
+  logic        en_q, cpol_q, cpha_q, nocs_q;
   logic [7:0]  clkdiv_q;
   logic [3:0]  cs_setup_q;
   logic [4:0]  irq_en_q;
@@ -83,7 +84,7 @@ module rf_spi (
   always_comb begin
     reg_rdata_o = '0;
     unique case (reg_addr_i)
-      RegCtrl:   reg_rdata_o = {12'b0, cs_setup_q, clkdiv_q, 4'b0, cpha_q, cpol_q, 1'b0, en_q};
+      RegCtrl:   reg_rdata_o = {11'b0, nocs_q, cs_setup_q, clkdiv_q, 4'b0, cpha_q, cpol_q, 1'b0, en_q};
       RegStatus: reg_rdata_o = {8'b0, 4'b0, rx_level, 4'b0, tx_level, 3'b0, rx_full, rx_empty, tx_full, tx_empty, busy};
       RegData:   reg_rdata_o = {24'b0, rx_empty ? last_rx_q : rx_head};
       RegIrqEn:  reg_rdata_o = {27'b0, irq_en_q};
@@ -235,7 +236,7 @@ module rf_spi (
   // ------------------------------------------------------------------------------------------------ register state
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      en_q <= 1'b0;  cpol_q <= 1'b0;  cpha_q <= 1'b0;  clkdiv_q <= 8'd24;  cs_setup_q <= 4'd1;
+      en_q <= 1'b0;  cpol_q <= 1'b0;  cpha_q <= 1'b0;  clkdiv_q <= 8'd24;  cs_setup_q <= 4'd1;  nocs_q <= 1'b0;
       irq_en_q <= '0;  rstn_q <= 1'b0;  done_q <= 1'b0;  dio0_flag_q <= 1'b0;  err_q <= '0;  last_rx_q <= '0;
       dio0_s_q <= 1'b0;
     end else begin
@@ -247,6 +248,7 @@ module rf_spi (
           cpha_q     <= wmerge[3];
           clkdiv_q   <= wmerge[15:8];
           cs_setup_q <= wmerge[19:16];
+          nocs_q     <= wmerge[20];
         end
       end
       if (reg_wr_i && reg_addr_i == RegIrqEn) irq_en_q <= wmerge[4:0];
@@ -272,7 +274,7 @@ module rf_spi (
   assign irq_o  = |(irq_status & irq_en_q);
   assign sclk_o = en_q ? sclk_q : cpol_q;
   assign mosi_o = en_q ? mosi_q : 1'b0;
-  assign csn_o  = en_q ? csn_q : 1'b1;
+  assign csn_o  = (en_q & ~nocs_q) ? csn_q : 1'b1;
   assign rstn_o = rstn_q;
   assign bus_req_o = en_q & (busy | ~csn_q);
 

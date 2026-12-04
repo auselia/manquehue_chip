@@ -78,8 +78,55 @@ localparam int unsigned NumExternalIrqs = 4;
 logic [NumExternalIrqs-1:0] interrupts;
 logic [      GpioCount-1:0] gpio_in_sync;
 
+// Pin mux (rtl/obi_pinctrl/obi_pinctrl.sv has the table). The GPIO block has GpioCount + 12 GPIOs: 0 .. GpioCount-1
+// are the GPIO pads, GpioCount + k is dedicated pin k when PINMUX bit k is 1. The pads keep their direction
+// (chip_top): an output pin is a GPIO output, an input pin a GPIO input, an I2C pin an open-drain GPIO.
+// A muxed output pin is high while its GPIO is not an enabled output (GPIO EN and DIR): the safe idle level of all
+// of them (TX, chip selects and rf_rstn idle high), so the pin does not glitch low when PINMUX is set first.
+// The GPIO block reads a pin only when it is an enabled input, as for the GPIO pads.
+// PWM channel i (i < 4) drives GPIO pad i when it is enabled.
+localparam int unsigned NumMuxPins = 12;
+localparam int unsigned GpioInt    = GpioCount + NumMuxPins;
+localparam int unsigned G          = GpioCount;
+logic [GpioInt-1:0]    gp_i, gp_o, gp_oe, gp_sync;
+logic [NumMuxPins-1:0] pinmux;
+logic [3:0]            pwm, pwm_en;
+logic per_uart_rx, per_uart_tx, per_scl_i, per_scl_oe, per_sda_i, per_sda_oe;
+
+// value of muxed output pin k: the GPIO output when it is an enabled output, else high
+logic [NumMuxPins-1:0] mux_out;
+for (genvar k = 0; k < NumMuxPins; k++) begin : gen_mux_out
+  assign mux_out[k] = gp_oe[G+k] ? gp_o[G+k] : 1'b1;
+end
+
+// GPIO pads, with the PWM on pads 0 to 3
+for (genvar i = 0; i < GpioCount; i++) begin : gen_gpio_pad
+  if (i < 4) begin : gen_pwm
+    assign gpio_o[i]        = pwm_en[i] ? pwm[i] : gp_o[i];
+    assign gpio_out_en_o[i] = pwm_en[i] | gp_oe[i];
+  end else begin : gen_plain
+    assign gpio_o[i]        = gp_o[i];
+    assign gpio_out_en_o[i] = gp_oe[i];
+  end
+  assign gp_i[i] = gpio_i[i];
+end
+assign gpio_in_sync = gp_sync[GpioCount-1:0];
+
+// k = 0 uart_tx (out), 1 uart_rx (in)
+assign uart_tx_o     = pinmux[0] ? mux_out[0] : per_uart_tx;
+assign gp_i[G+0]     = uart_tx_o;
+assign per_uart_rx   = pinmux[1] ? 1'b1 : uart_rx_i;
+assign gp_i[G+1]     = uart_rx_i;
+// k = 2 i2c_scl, 3 i2c_sda (open drain: the pad pulls low when oe is 1)
+assign i2c_scl_oe_o  = pinmux[2] ? (gp_oe[G+2] & ~gp_o[G+2]) : per_scl_oe;
+assign per_scl_i     = pinmux[2] ? 1'b1 : i2c_scl_i;
+assign gp_i[G+2]     = i2c_scl_i;
+assign i2c_sda_oe_o  = pinmux[3] ? (gp_oe[G+3] & ~gp_o[G+3]) : per_sda_oe;
+assign per_sda_i     = pinmux[3] ? 1'b1 : i2c_sda_i;
+assign gp_i[G+3]     = i2c_sda_i;
+
 croc_domain #(
-  .GpioCount       ( GpioCount       ),
+  .GpioCount       ( GpioInt         ),
   .NumExternalIrqs ( NumExternalIrqs )
 ) i_croc (
   .clk_i,
@@ -93,19 +140,19 @@ croc_domain #(
   .jtag_tms_i,
   .jtag_trst_ni,
 
-  .uart_rx_i,
-  .uart_tx_o,
+  .uart_rx_i     ( per_uart_rx ),
+  .uart_tx_o     ( per_uart_tx ),
 
-  .i2c_scl_i,
-  .i2c_scl_oe_o,
-  .i2c_sda_i,
-  .i2c_sda_oe_o,
+  .i2c_scl_i     ( per_scl_i   ),
+  .i2c_scl_oe_o  ( per_scl_oe  ),
+  .i2c_sda_i     ( per_sda_i   ),
+  .i2c_sda_oe_o  ( per_sda_oe  ),
 
-  .gpio_i,
-  .gpio_o,
-  .gpio_out_en_o,
+  .gpio_i        ( gp_i  ),
+  .gpio_o        ( gp_o  ),
+  .gpio_out_en_o ( gp_oe ),
 
-  .gpio_in_sync_o ( gpio_in_sync ),
+  .gpio_in_sync_o ( gp_sync ),
 
   .user_sbr_obi_req_o  ( user_sbr_obi_req ),
   .user_sbr_obi_rsp_i  ( user_sbr_obi_rsp ),
@@ -115,21 +162,33 @@ croc_domain #(
 
   .interrupts_i ( interrupts ),
   .core_busy_o  ( status_o   ),
-  .ndmreset_o   ( ndmreset   )
+  .ndmreset_o   ( ndmreset   ),
+  .pinmux_o     ( pinmux     ),
+  .pwm_o        ( pwm        ),
+  .pwm_en_o     ( pwm_en     )
 );
 
 obi_spi_pkg::spi_pads_out_t spi_pads_out;
 obi_spi_pkg::spi_pads_in_t  spi_pads_in;
 
-assign spi_sck_o   = spi_pads_out.sck;
-assign spi_sd_o    = spi_pads_out.sd_o;
-assign spi_cs0_o   = spi_pads_out.cs0_n;
-assign spi_cs1_o   = spi_pads_out.cs1_n;
-assign rf_rstn_o   = spi_pads_out.rf_rstn;
+// k = 4 spi_sck, 5 spi_sd_o, 7 spi_cs0, 8 spi_cs1, 9 rf_rstn (out); 6 spi_sd_i, 10 rf_dio0, 11 afe_irq (in)
+assign spi_sck_o   = pinmux[4] ? mux_out[4] : spi_pads_out.sck;
+assign spi_sd_o    = pinmux[5] ? mux_out[5] : spi_pads_out.sd_o;
+assign spi_cs0_o   = pinmux[7] ? mux_out[7] : spi_pads_out.cs0_n;
+assign spi_cs1_o   = pinmux[8] ? mux_out[8] : spi_pads_out.cs1_n;
+assign rf_rstn_o   = pinmux[9] ? mux_out[9] : spi_pads_out.rf_rstn;
+assign gp_i[G+4]   = spi_sck_o;
+assign gp_i[G+5]   = spi_sd_o;
+assign gp_i[G+6]   = spi_sd_i;
+assign gp_i[G+7]   = spi_cs0_o;
+assign gp_i[G+8]   = spi_cs1_o;
+assign gp_i[G+9]   = rf_rstn_o;
+assign gp_i[G+10]  = rf_dio0_i;
+assign gp_i[G+11]  = afe_irq_i;
 assign spi_pads_in = '{
-  sd_i:      spi_sd_i,
-  afe_irq_n: afe_irq_i,
-  rf_dio0:   rf_dio0_i
+  sd_i:      pinmux[6]  ? 1'b0 : spi_sd_i,
+  afe_irq_n: pinmux[11] ? 1'b1 : afe_irq_i,
+  rf_dio0:   pinmux[10] ? 1'b0 : rf_dio0_i
 };
 
 user_domain #(

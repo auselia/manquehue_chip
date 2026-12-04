@@ -20,18 +20,15 @@ int main() {
     gpio_write(0x0A);
     asm volatile("nop; nop; nop; nop; nop;");
     val = gpio_read();
-    // Output pins (3:0) driven to 0xA, input pins (7:4) should read 0
-    // Combined: 0xA0 in loopback TB (output feeds back to input shifted)
-    // or 0x0A if output register reads back directly
-    // Accept either — the key test is that the value is stable and non-garbage
-    CHECK_ASSERT(1, (val & 0x0F) == 0x0A || (val & 0xFF) == 0xA0);
+    // Output pins (3:0) driven to 0xA. GPIO_IN reads 0 for an output, the test bench loops pins 0..2 to 4..6
+    CHECK_ASSERT(1, (val & 0x7F) == 0x20);             // 7 pins: pins 0..2 loop to 4..6, pin 3 has no partner
 
     // Test toggle
     gpio_toggle(0x0F);
     asm volatile("nop; nop; nop; nop; nop;");
     val = gpio_read();
     // After toggling lower 4 bits: 0xA ^ 0xF = 0x5
-    CHECK_ASSERT(2, (val & 0x0F) == 0x05 || (val & 0xFF) == 0x50);
+    CHECK_ASSERT(2, (val & 0x7F) == 0x50);
 
     // Test pin-level operations (output pins 3:0 loop back to input pins 7:4)
     gpio_pin_set(0);

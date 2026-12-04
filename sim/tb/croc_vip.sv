@@ -416,8 +416,16 @@ module croc_vip #(
   //  GPIO  //
   ////////////
 
-  assign gpio_in_o[3:0]           = '0;
-  assign gpio_in_o[7:4]           = gpio_out_en_i[3:0] & gpio_out_i[3:0]; // loop back
-  assign gpio_in_o[GpioCount-1:8] = '0;
+  // Loopback in pairs (i, i+4), both directions: a pin set as output drives its partner. With the 7 pins of the chip:
+  // 0-4, 1-5, 2-6. Pin 3 has no partner (pin 7 does not exist) and reads 0, as every pin above 7.
+  for (genvar i = 0; i < GpioCount; i++) begin : gen_gpio_loop
+    if (i < 4 && i + 4 < GpioCount) begin : gen_lo
+      assign gpio_in_o[i] = gpio_out_en_i[i+4] & gpio_out_i[i+4];
+    end else if (i >= 4 && i < 8) begin : gen_hi
+      assign gpio_in_o[i] = gpio_out_en_i[i-4] & gpio_out_i[i-4];
+    end else begin : gen_none
+      assign gpio_in_o[i] = 1'b0;
+    end
+  end
 
 endmodule

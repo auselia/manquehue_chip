@@ -10,7 +10,7 @@
 // It is off by default: a full dump of a long firmware run reaches tens of GB.
 
 module tb_croc_soc #(
-  parameter int unsigned GpioCount = 32
+  parameter int unsigned GpioCount = 7   // as croc_soc (the chip has 7 GPIO pads)
 );
 
   import tb_croc_pkg::*;

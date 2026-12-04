@@ -8,7 +8,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 . ../lib/firmware.sh
 set_march rv32i_zicsr
 compile "$LIB/crt0.S"
-for p in cov_periph cov_traps cov_uartdbg cov_dbg cov_gpio cov_uartirq; do
+for p in cov_periph cov_traps cov_uartdbg cov_dbg cov_gpio cov_uartirq cov_pwm cov_pinmux; do
   compile $p.c
   link $p ../gls_mini/link.ld build/crt0.o build/$p.o -lgcc
   sram_image $p

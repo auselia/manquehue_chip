@@ -1,7 +1,7 @@
 // Coverage program 4: the 7 GPIOs of the chip (croc_soc GpioCount = 7; run_cov.sh DUT_GPIO=7).
 // Test bench loopback (croc_vip): pins in pairs (i, i+4), both directions, where the driving pin is an enabled
 // output. With 7 pins: 0-4, 1-5, 2-6. Pin 3 has no partner.
-//   1 registers: write 1s and 0s, read back; bits 7 to 31 read 0 (no pins there)
+//   1 registers: write 1s and 0s, read back; bits 19 to 31 read 0 (GPIO 7 to 18 are the pin-mux pins, PINMUX 0)
 //   2 outputs 0 to 2: all 8 patterns, read on pins 4 to 6; toggle register
 //   3 enable: a disabled input reads 0, a disabled output does not drive
 //   4 interrupts on pins 4 to 6: rising and falling edges, status cleared on read, the core interrupt (fast IRQ 18);
@@ -37,7 +37,7 @@ int main(void) {
   static const uint32_t regs[] = {G_DIR, G_EN, G_OUT, G_IEN, G_EDGE};
   for (unsigned i = 0; i < sizeof regs / sizeof regs[0]; i++) {
     R32(regs[i]) = 0xFFFFFFFFu;
-    if (R32(regs[i]) != 0x7Fu) fail |= 1u << 0;
+    if (R32(regs[i]) != 0x7FFFFu) fail |= 1u << 0;           // 19 GPIOs: 7 pads and 12 pin-mux pins
     R32(regs[i]) = 0x55u;
     if (R32(regs[i]) != 0x55u) fail |= 1u << 0;
     R32(regs[i]) = 0;

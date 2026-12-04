@@ -741,9 +741,11 @@ module croc_domain import croc_pkg::*; #(
   );
 
   // Pin control: pin mux of the dedicated pins and PWM (rtl/obi_pinctrl)
+  // PINMUX bit 4 (spi_sck) cannot be set: SCK is a forwarded clock and gets no mux (croc_soc.sv)
   obi_pinctrl #(
-    .obi_req_t ( sbr_obi_req_t ),
-    .obi_rsp_t ( sbr_obi_rsp_t )
+    .obi_req_t  ( sbr_obi_req_t ),
+    .obi_rsp_t  ( sbr_obi_rsp_t ),
+    .PinmuxMask ( 12'hFEF       )
   ) i_obi_pinctrl (
     .clk_i,
     .rst_ni    ( sys_rst_n       ),

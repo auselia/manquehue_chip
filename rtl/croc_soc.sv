@@ -173,19 +173,16 @@ croc_domain #(
 obi_spi_pkg::spi_pads_out_t spi_pads_out;
 obi_spi_pkg::spi_pads_in_t  spi_pads_in;
 
-// k = 4 spi_sck, 5 spi_sd_o, 7 spi_cs0, 8 spi_cs1, 9 rf_rstn (out); 6 spi_sd_i, 10 rf_dio0, 11 afe_irq (in)
-// spi_sck_o carries the forwarded ADC clock (adc_sclk in the SDC): a clock mux cell, as in adc_rdr
-tc_clk_mux2 i_sck_pinmux (
-  .clk0_i    ( spi_pads_out.sck ),
-  .clk1_i    ( mux_out[4]       ),
-  .clk_sel_i ( pinmux[4]        ),
-  .clk_o     ( spi_sck_o        )
-);
+// k = 5 spi_sd_o, 7 spi_cs0, 8 spi_cs1, 9 rf_rstn (out); 6 spi_sd_i, 10 rf_dio0, 11 afe_irq (in)
+// k = 4 (spi_sck) has no mux: spi_sck_o carries the forwarded ADC clock (adc_sclk in the SDC), and a GPIO in its
+// gates puts a false clock gating check on them. PINMUX bit 4 cannot be set (obi_pinctrl PinmuxMask), and GPIO 11
+// reads 0.
+assign spi_sck_o   = spi_pads_out.sck;
 assign spi_sd_o    = pinmux[5] ? mux_out[5] : spi_pads_out.sd_o;
 assign spi_cs0_o   = pinmux[7] ? mux_out[7] : spi_pads_out.cs0_n;
 assign spi_cs1_o   = pinmux[8] ? mux_out[8] : spi_pads_out.cs1_n;
 assign rf_rstn_o   = pinmux[9] ? mux_out[9] : spi_pads_out.rf_rstn;
-assign gp_i[G+4]   = spi_sck_o;
+assign gp_i[G+4]   = 1'b0;
 assign gp_i[G+5]   = spi_sd_o;
 assign gp_i[G+6]   = spi_sd_i;
 assign gp_i[G+7]   = spi_cs0_o;

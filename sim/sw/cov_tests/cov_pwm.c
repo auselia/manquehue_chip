@@ -37,7 +37,7 @@ int main(void) {
 
   // 1 registers (the muxed output pins stay high: their GPIOs are not enabled outputs)
   R32(P_MUX) = 0xFFFFFFFFu;
-  if (R32(P_MUX) != 0xFFFu) fail |= 1u << 0;
+  if (R32(P_MUX) != 0xFEFu) fail |= 1u << 0;                              // bit 4 (SCK): no mux
   R32(P_MUX) = 0;
   R32(P_PERIOD) = 0x1234;
   R32(P_DUTY(3)) = 0xBEEF;

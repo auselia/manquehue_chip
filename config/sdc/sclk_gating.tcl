@@ -1,4 +1,4 @@
-# No clock gating check on the SCLK mux of the ADC reader
+# No clock gating check on the SCLK mux of the ADC reader, and no adc_sclk path into the GPIO synchronizers
 # Author: Nicolás Villegas - Universidad de los Andes, Chile
 # usage: source in mode_func.tcl, 04_cts.tcl and signoff/sta/sta_corner.tcl
 # in:  the open design
@@ -19,3 +19,10 @@ proc sclk_mux_no_gating_check {} {
   puts "INFO: no clock gating check on [sizeof_collection $cells] cell(s) of the ADC SCLK mux"
 }
 sclk_mux_no_gating_check
+
+# With the pin mux, the GPIO synchronizers read the SPI pads, among them the shared MISO (spi_sd_i), which has an
+# input delay against adc_sclk. A 2-FF synchronizer has no timing path to meet: no path from adc_sclk to it.
+set GPIO_SYNC_FLOPS [get_cells -quiet -hierarchical -filter "is_sequential == true && full_name =~ *i_gpio*i_sync*"]
+if {[sizeof_collection $GPIO_SYNC_FLOPS] > 0} {
+  set_false_path -from [get_clocks adc_sclk] -to $GPIO_SYNC_FLOPS
+}

@@ -13,7 +13,8 @@
 //   1   8    uart_rx    input        input (UART RX sees 1)
 //   2   9    i2c_scl    open drain   open drain: the pin is low when the GPIO output is enabled and 0
 //   3  10    i2c_sda    open drain   open drain, as SCL
-//   4  11    spi_sck    output       output
+//   4  11    spi_sck    output       none: PINMUX bit 4 is 0 (PinmuxMask). SCK carries the forwarded ADC clock, so
+//                                    it gets no mux. For a bit-banged SPI, drive SCK from a GPIO pad (0 to 6).
 //   5  12    spi_sd_o   output       output (MOSI)
 //   6  13    spi_sd_i   input        input (MISO, the ADC reader and the radio master see 0)
 //   7  14    spi_cs0    output       output (ADC chip select)
@@ -34,7 +35,7 @@
 // half bridge (high side on in [T, D), low side on in [D + T, PERIOD + 1 - T) wrapping to the next period's T).
 //
 // Register map (byte offsets):
-//   0x00 PINMUX     RW  [11:0] 1: pin k is GPIO 7 + k
+//   0x00 PINMUX     RW  [11:0] 1: pin k is GPIO 7 + k (a bit that is 0 in PinmuxMask reads 0 and cannot be set)
 //   0x04 PWM_CTRL   RW  [3:0] EN (channel on pad i) [7:4] POL [8] RUN (counter runs) [31:16] PRESCALE
 //   0x08 PWM_PERIOD RW  [15:0] PERIOD (last counter value)
 //   0x0C PWM_DUTY0  RW  [15:0]
@@ -52,6 +53,8 @@ module obi_pinctrl #(
   parameter type obi_req_t = logic,
   parameter type obi_rsp_t = logic,
   parameter int unsigned NumPins = 12,
+  // PINMUX bits that can be set (croc: all but bit 4, spi_sck)
+  parameter logic [NumPins-1:0] PinmuxMask = '1,
   parameter int unsigned NumPwm  = 4
 ) (
   input  logic               clk_i,
@@ -142,7 +145,7 @@ module obi_pinctrl #(
 
       if (wr && addr_ok) begin
         unique case (addr)
-          RegPinmux: pinmux_q <= wdata[NumPins-1:0];
+          RegPinmux: pinmux_q <= wdata[NumPins-1:0] & PinmuxMask;
           RegCtrl: begin
             en_q <= wdata[NumPwm-1:0];  pol_q <= wdata[4 +: NumPwm];  run_q <= wdata[8];  prescale_q <= wdata[31:16];
           end

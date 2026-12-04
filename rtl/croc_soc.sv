@@ -89,7 +89,9 @@ localparam int unsigned NumMuxPins = 12;
 localparam int unsigned GpioInt    = GpioCount + NumMuxPins;
 localparam int unsigned G          = GpioCount;
 logic [GpioInt-1:0]    gp_i, gp_o, gp_oe, gp_sync;
-logic [NumMuxPins-1:0] pinmux;
+logic [NumMuxPins-1:0] pinmux, pinmux_q;
+// test mode: every pin to its peripheral (the PINMUX flops are in the scan chain and toggle while it shifts)
+assign pinmux = pinmux_q & {NumMuxPins{~testmode_i}};
 logic [3:0]            pwm, pwm_en;
 logic per_uart_rx, per_uart_tx, per_scl_i, per_scl_oe, per_sda_i, per_sda_oe;
 
@@ -163,7 +165,7 @@ croc_domain #(
   .interrupts_i ( interrupts ),
   .core_busy_o  ( status_o   ),
   .ndmreset_o   ( ndmreset   ),
-  .pinmux_o     ( pinmux     ),
+  .pinmux_o     ( pinmux_q   ),
   .pwm_o        ( pwm        ),
   .pwm_en_o     ( pwm_en     )
 );
@@ -172,7 +174,13 @@ obi_spi_pkg::spi_pads_out_t spi_pads_out;
 obi_spi_pkg::spi_pads_in_t  spi_pads_in;
 
 // k = 4 spi_sck, 5 spi_sd_o, 7 spi_cs0, 8 spi_cs1, 9 rf_rstn (out); 6 spi_sd_i, 10 rf_dio0, 11 afe_irq (in)
-assign spi_sck_o   = pinmux[4] ? mux_out[4] : spi_pads_out.sck;
+// spi_sck_o carries the forwarded ADC clock (adc_sclk in the SDC): a clock mux cell, as in adc_rdr
+tc_clk_mux2 i_sck_pinmux (
+  .clk0_i    ( spi_pads_out.sck ),
+  .clk1_i    ( mux_out[4]       ),
+  .clk_sel_i ( pinmux[4]        ),
+  .clk_o     ( spi_sck_o        )
+);
 assign spi_sd_o    = pinmux[5] ? mux_out[5] : spi_pads_out.sd_o;
 assign spi_cs0_o   = pinmux[7] ? mux_out[7] : spi_pads_out.cs0_n;
 assign spi_cs1_o   = pinmux[8] ? mux_out[8] : spi_pads_out.cs1_n;

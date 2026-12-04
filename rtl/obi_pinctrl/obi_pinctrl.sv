@@ -25,10 +25,13 @@
 // the pin does not glitch low. The GPIO block reads a pin only when it is an enabled input (GPIO EN = 1, DIR = 0).
 // Note: the dedicated peripheral keeps running while its pin is a GPIO (it only sees the idle input level).
 //
-// PWM: a counter of PRESCALE + 1 clocks per step counts 0 .. PERIOD. Channel i is 1 while the counter is below
-// DUTY_i, then 0 (DUTY_i = 0: always 0, DUTY_i > PERIOD: always 1), inverted when POL_i is 1. A new PERIOD or DUTY
-// value is taken at the end of a period (no glitch). When EN_i is 1 the channel drives GPIO pad i (i = 0 to 3) and
-// its output enable, in place of the GPIO block.
+// PWM: a counter of PRESCALE + 1 clocks per step counts 0 .. PERIOD. Channel i is 1 while START_i <= counter <
+// DUTY_i, else 0 (START_i = 0, the reset value: 1 from the start of the period; DUTY_i <= START_i: always 0;
+// START_i = 0 and DUTY_i > PERIOD: always 1), inverted when POL_i is 1. New PERIOD, START and DUTY values are taken
+// at the end of a period (no glitch). When EN_i is 1 the channel drives GPIO pad i (i = 0 to 3) and its output
+// enable, in place of the GPIO block.
+// START gives phase-shifted channels, and two channels with a dead time between them, for example the gates of a
+// half bridge (high side on in [T, D), low side on in [D + T, PERIOD + 1 - T) wrapping to the next period's T).
 //
 // Register map (byte offsets):
 //   0x00 PINMUX     RW  [11:0] 1: pin k is GPIO 7 + k
@@ -39,6 +42,10 @@
 //   0x14 PWM_DUTY2  RW  [15:0]
 //   0x18 PWM_DUTY3  RW  [15:0]
 //   0x1C PWM_COUNT  RO  [15:0] counter
+//   0x20 PWM_START0 RW  [15:0]
+//   0x24 PWM_START1 RW  [15:0]
+//   0x28 PWM_START2 RW  [15:0]
+//   0x2C PWM_START3 RW  [15:0]
 // Another offset: OBI error. Byte strobes are honoured.
 
 module obi_pinctrl #(
@@ -56,16 +63,16 @@ module obi_pinctrl #(
   output logic [NumPwm-1:0]  pwm_en_o
 );
 
-  localparam int unsigned AddrWidth = 5;
-  localparam logic [AddrWidth-1:0] RegPinmux = 5'h00, RegCtrl = 5'h04, RegPeriod = 5'h08, RegDuty0 = 5'h0C,
-                                   RegCount  = 5'h1C;
+  localparam int unsigned AddrWidth = 6;
+  localparam logic [AddrWidth-1:0] RegPinmux = 6'h00, RegCtrl = 6'h04, RegPeriod = 6'h08, RegDuty0 = 6'h0C,
+                                   RegCount  = 6'h1C, RegStart0 = 6'h20;
 
   logic [NumPins-1:0]      pinmux_q;
   logic [NumPwm-1:0]       en_q, pol_q;
   logic                    run_q;
   logic [15:0]             prescale_q, pre_cnt_q;
   logic [15:0]             period_q, period_act_q, count_q;
-  logic [NumPwm-1:0][15:0] duty_q, duty_act_q;
+  logic [NumPwm-1:0][15:0] duty_q, duty_act_q, start_q, start_act_q;
   logic [NumPwm-1:0]       pwm_q;
 
   // OBI: always granted, response in the next cycle
@@ -103,7 +110,10 @@ module obi_pinctrl #(
       RegPeriod: rdata_d = {16'b0, period_q};
       RegCount:  rdata_d = {16'b0, count_q};
       default: begin
-        if (addr >= RegDuty0 && addr < RegDuty0 + 5'(4 * NumPwm)) rdata_d = {16'b0, duty_q[(addr - RegDuty0) >> 2]};
+        if (addr >= RegDuty0 && addr < RegDuty0 + 6'(4 * NumPwm))
+          rdata_d = {16'b0, duty_q[(addr - RegDuty0) >> 2]};
+        else if (addr >= RegStart0 && addr < RegStart0 + 6'(4 * NumPwm))
+          rdata_d = {16'b0, start_q[(addr - RegStart0) >> 2]};
         else addr_ok = 1'b0;
       end
     endcase
@@ -121,6 +131,7 @@ module obi_pinctrl #(
     if (!rst_ni) begin
       pinmux_q   <= '0;  en_q <= '0;  pol_q <= '0;  run_q <= 1'b0;  prescale_q <= '0;  pre_cnt_q <= '0;
       period_q   <= 16'hFFFF;  period_act_q <= 16'hFFFF;  count_q <= '0;  duty_q <= '0;  duty_act_q <= '0;
+      start_q    <= '0;  start_act_q <= '0;
       pwm_q      <= '0;
       rvalid_q   <= 1'b0;  err_q <= 1'b0;  rdata_q <= '0;  aid_q <= '0;
     end else begin
@@ -137,7 +148,10 @@ module obi_pinctrl #(
           end
           RegPeriod: period_q <= wdata[15:0];
           RegCount:  ;
-          default:   duty_q[(addr - RegDuty0) >> 2] <= wdata[15:0];
+          default: begin
+            if (addr < RegStart0) duty_q[(addr - RegDuty0) >> 2]   <= wdata[15:0];
+            else                  start_q[(addr - RegStart0) >> 2] <= wdata[15:0];
+          end
         endcase
       end
 
@@ -146,17 +160,19 @@ module obi_pinctrl #(
         count_q      <= '0;
         period_act_q <= period_q;
         duty_act_q   <= duty_q;
+        start_act_q  <= start_q;
       end else begin
         pre_cnt_q <= step ? '0 : pre_cnt_q + 16'd1;
         if (wrap) begin
           count_q      <= '0;
           period_act_q <= period_q;
           duty_act_q   <= duty_q;
+          start_act_q  <= start_q;
         end else if (step) begin
           count_q <= count_q + 16'd1;
         end
       end
-      for (int i = 0; i < NumPwm; i++) pwm_q[i] <= run_q & (count_q < duty_act_q[i]);
+      for (int i = 0; i < NumPwm; i++) pwm_q[i] <= run_q & (count_q >= start_act_q[i]) & (count_q < duty_act_q[i]);
     end
   end
 

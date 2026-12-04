@@ -3,6 +3,8 @@
 //   1 registers: PINMUX and the PWM registers read back, byte write
 //   2 PWM: channels 0 to 2 on pads 0 to 2, measured on pins 4 to 6: duty 24, 48, 72 of 97 (+-6 %), POL inverts,
 //     DUTY 0 is always 0, DUTY > PERIOD always 1
+//   4 half-bridge pair: channel 0 the high-side gate (POL 1, low = on) in [5, 40), channel 1 the low-side gate
+//     in [45, 92), PERIOD 96: never both on, dead time 15 of 97 steps (+-6 %)
 //   3 rf_spi NO_CS: a 2-byte transfer ends (DONE) and the radio CS (GPIO 15 input) stays high during it
 // Prints "COV PWM OK" or "COV PWM FAIL <mask>" and returns the mask.
 // Author: Nicolás Villegas - Universidad de los Andes, Chile
@@ -14,6 +16,7 @@
 #define P_PERIOD  (PINCTRL + 0x08)
 #define P_DUTY(i) (PINCTRL + 0x0C + 4 * (i))
 #define P_COUNT   (PINCTRL + 0x1C)
+#define P_START(i) (PINCTRL + 0x20 + 4 * (i))
 
 #define G_DIR (GPIO + 0x000)
 #define G_EN  (GPIO + 0x080)
@@ -38,7 +41,9 @@ int main(void) {
   R32(P_MUX) = 0;
   R32(P_PERIOD) = 0x1234;
   R32(P_DUTY(3)) = 0xBEEF;
-  if (R32(P_PERIOD) != 0x1234 || R32(P_DUTY(3)) != 0xBEEF) fail |= 1u << 0;
+  R32(P_START(2)) = 0xCAFE;
+  if (R32(P_PERIOD) != 0x1234 || R32(P_DUTY(3)) != 0xBEEF || R32(P_START(2)) != 0xCAFE) fail |= 1u << 0;
+  R32(P_START(2)) = 0;
   R8(P_CTRL + 2) = 0x5A;                                               // byte write: PRESCALE[7:0] only
   if (R32(P_CTRL) != 0x005A0000u) fail |= 1u << 0;
   R32(P_CTRL) = 0;
@@ -74,6 +79,22 @@ int main(void) {
   if (inv + 60 < 500 - 371 || inv > 500 - 371 + 60) fail |= 1u << 5;   // channel 2: 1 - 72/97 of the time
   R32(P_CTRL) = 0;
   if (R32(P_COUNT) != 0) fail |= 1u << 5;                              // stopped: counter at 0
+
+  // 4 half-bridge pair with dead time (pad 0 -> pin 4: high side, pad 1 -> pin 5: low side)
+  R32(P_START(0)) = 5;   R32(P_DUTY(0)) = 40;
+  R32(P_START(1)) = 45;  R32(P_DUTY(1)) = 92;
+  R32(P_CTRL) = (1u << 8) | (0x1u << 4) | 0x3;                         // RUN, POL 0, EN 0 and 1
+  spin(100);
+  uint32_t both = 0, dead = 0, hs = 0;
+  for (uint32_t k = 0; k < 3000; k++) {
+    uint32_t v = R32(G_IN), h_on = !((v >> 4) & 1u), l_on = (v >> 5) & 1u;
+    both += h_on & l_on;  dead += !h_on & !l_on;  hs += h_on;
+    if (k & 1) spin(1);
+  }
+  // dead 3000 x 15/97 = 464, high side 3000 x 35/97 = 1082
+  if (both || dead + 180 < 464 || dead > 464 + 180 || hs + 180 < 1082 || hs > 1082 + 180) fail |= 1u << 7;
+  R32(P_CTRL) = 0;
+  R32(P_START(0)) = 0;  R32(P_START(1)) = 0;
   R32(G_EN) = 0;
 
   // 3 rf_spi NO_CS: CS1 (GPIO 15, read back from the pin) stays high during a transfer

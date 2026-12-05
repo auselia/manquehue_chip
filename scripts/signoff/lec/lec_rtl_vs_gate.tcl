@@ -38,6 +38,13 @@ set_app_var hdlin_error_on_supply_type_port false
 set_app_var hdlin_allow_partial_pg_netlist true
 # Undriven RTL signals (an unused OBI response slot) take the value that synthesis gives them, not a free value
 set verification_set_undriven_signals SYNTHESIS
+# full_case / parallel_case pragmas as synthesis reads them. Formality ignores them by default, so its RTL also
+# covers the states a one-hot FSM never reaches, and the two i2c state machines (case (c_state) // synopsys
+# full_case parallel_case) failed on 32 flops (v1.1 and Dec 2026 runs).
+set_app_var hdlin_ignore_full_case false
+set_app_var hdlin_ignore_parallel_case false
+# Formality then reports the two pragmas as FMR_ELAB-115 (full_case with cases not covered) and stops at set_top
+set_mismatch_message_filter -warn FMR_ELAB-115
 # The latch clock gates of Fusion Compiler are not in the RTL. Without this every flop behind a gate fails.
 set_app_var verification_clock_gate_hold_mode low
 

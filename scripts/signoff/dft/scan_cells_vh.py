@@ -58,41 +58,6 @@ for a, b in re.findall(r"assign\s+(\S+)\s*=\s*(\S+)\s*;", text):
     drv.setdefault(a, ("assign", b))
 
 
-def edge(net):
-    inv = 0
-    for _ in range(100):
-        if net in ("clk_i", "jtag_tck_i"):
-            return EDGE[(net, inv)]
-        d = drv.get(net)
-        if isinstance(d, tuple):
-            net = d[1]
-            continue
-        if d is None:
-            raise SystemExit("clock net %s: no driver and not a clock port" % net)
-        typ, pins = inst[d]
-        kind = typ.split("__")[1]
-        if re.match(r"(clk)?inv_", kind):
-            inv ^= 1
-            net = pins["I"]
-        elif re.match(r"(clk|dly)?buf_|dly[a-z]*_", kind):
-            net = pins["I"]
-        elif kind.startswith("icg"):
-            net = pins["CLK"]
-        elif re.match(r"x(n)?or2_", kind) and STATIC.get(pins["A2"]) is not None:
-            # a gate with a pin that is static in test mode: xor inverts the clock when that pin is 1, xnor when it is 0
-            inv ^= STATIC[pins["A2"]] ^ kind.startswith("xnor")
-            net = pins["A1"]
-        elif re.match(r"x(n)?or2_", kind) and STATIC.get(pins["A1"]) is not None:
-            inv ^= STATIC[pins["A1"]] ^ kind.startswith("xnor")
-            net = pins["A2"]
-        else:
-            raise SystemExit("clock net %s: driven by %s (%s), not a buffer, inverter or clock gate" % (net, d, kind))
-    raise SystemExit("clock net %s: no port after 100 cells" % net)
-
-
-t = [edge(inst[c[2]][1]["CLK"]) for c in cells]
-
-
 def static(net):
     # value of a net that only depends on the static inputs, or None
     inv = 0
@@ -113,6 +78,42 @@ def static(net):
             return None
         net = pins["I"]
     return None
+
+
+def edge(net):
+    inv = 0
+    for _ in range(100):
+        if net in ("clk_i", "jtag_tck_i"):
+            return EDGE[(net, inv)]
+        d = drv.get(net)
+        if isinstance(d, tuple):
+            net = d[1]
+            continue
+        if d is None:
+            raise SystemExit("clock net %s: no driver and not a clock port" % net)
+        typ, pins = inst[d]
+        kind = typ.split("__")[1]
+        if re.match(r"(clk)?inv_", kind):
+            inv ^= 1
+            net = pins["I"]
+        elif re.match(r"(clk|dly)?buf_|dly[a-z]*_", kind):
+            net = pins["I"]
+        elif kind.startswith("icg"):
+            net = pins["CLK"]
+        elif re.match(r"x(n)?or2_", kind) and static(pins["A2"]) is not None:
+            # a gate with a pin that is static in test mode: xor inverts the clock when that pin is 1, xnor when it is 0.
+            # static() follows buffers and inverters: the Dec 2026 netlist drives tck_n with xor2(~testmode_i, tck).
+            inv ^= static(pins["A2"]) ^ kind.startswith("xnor")
+            net = pins["A1"]
+        elif re.match(r"x(n)?or2_", kind) and static(pins["A1"]) is not None:
+            inv ^= static(pins["A1"]) ^ kind.startswith("xnor")
+            net = pins["A2"]
+        else:
+            raise SystemExit("clock net %s: driven by %s (%s), not a buffer, inverter or clock gate" % (net, d, kind))
+    raise SystemExit("clock net %s: no port after 100 cells" % net)
+
+
+t = [edge(inst[c[2]][1]["CLK"]) for c in cells]
 
 
 def scan_path(net, stop):

@@ -252,21 +252,22 @@ proc drc_eco_move_cells {eco_dir rules} {
       set sorted [sort_collection $cells area]
       # First try: the smallest cell under the marker swaps with a cell next to it in the row (right, else left).
       # Not with a neighbour of the same lib cell: the layout stays the same (croc v1.1, two and2_4 under a scan
-      # flop). Not when one of the two is wider than 20 um: a swap moves each cell by the width of the other, and the
-      # pass is undone when a cell moves more than 20 um (drc_eco_far_cells). Then the next pair is tried.
+      # flop). Not when one of the two is wider than 25 um: a swap moves each cell by the width of the other, and the
+      # pass is undone when a cell moves more than 25 um (drc_eco_far_cells). Then the next pair is tried. 25 um, not
+      # 20 um: an addf_2 (21 um) next to a fixed tap cell cannot move and cannot swap at 20 um (Dec 2026 tile).
       if {$k == 0} {
         set swapped 0
         foreach_in_collection c $sorted {
           set name [get_object_name $c]
           if {$name in $moved} { continue }
           lassign [get_attribute $c boundary_bbox] clo chi
-          if {[lindex $chi 0] - [lindex $clo 0] > 20} { continue }
+          if {[lindex $chi 0] - [lindex $clo 0] > 25} { continue }
           set n ""
           foreach cand [drc_eco_row_neighbours $c] {
             if {[get_object_name $cand] in $moved} { continue }
             if {[get_attribute $cand ref_name] eq [get_attribute $c ref_name]} { continue }
             lassign [get_attribute $cand boundary_bbox] nlo nhi
-            if {[lindex $nhi 0] - [lindex $nlo 0] > 20} { continue }
+            if {[lindex $nhi 0] - [lindex $nlo 0] > 25} { continue }
             set n $cand
             break
           }
@@ -318,9 +319,9 @@ proc drc_eco_move_cells {eco_dir rules} {
       drc_eco_undo_pass $pass $origins
       return
     }
-    set far [drc_eco_far_cells $origins 20]
+    set far [drc_eco_far_cells $origins 25]
     if {[llength $far] > 0} {
-      puts "WARNING: placement DRC ECO pass $pass: cells moved more than 20 um: $far"
+      puts "WARNING: placement DRC ECO pass $pass: cells moved more than 25 um: $far"
       drc_eco_undo_pass $pass $origins
       return
     }

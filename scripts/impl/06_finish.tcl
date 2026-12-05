@@ -6,6 +6,21 @@
 source [file dirname [info script]]/lib/open_lib.tcl
 open_block route
 
+# A tap cell on top of an endcap: in a row segment shorter than the tap pitch, create_tap_cells (02_floorplan.tcl)
+# puts the filltie on the site of the endcap. The two overlap and break NP.3cii, PP.3cii and CO.1 (45 rows west of
+# the lower-left SRAM in the Dec 2026 tile). The endcap is a tap, so the filltie goes.
+set stacked_taps {}
+foreach_in_collection t [get_cells -physical_context -filter "ref_name =~ *filltie*"] {
+  # 0.1 um inside the boundary: a filltie that only abuts an endcap stays
+  lassign [get_attribute $t boundary_bbox] lo hi
+  set box [list [list [expr {[lindex $lo 0] + 0.1}] [expr {[lindex $lo 1] + 0.1}]] \
+                [list [expr {[lindex $hi 0] - 0.1}] [expr {[lindex $hi 1] - 0.1}]]]
+  set ec [get_objects_by_location -classes cell -intersect $box -quiet]
+  if {[sizeof_collection [filter_collection $ec "ref_name =~ *endcap*"]] > 0} { lappend stacked_taps $t }
+}
+puts "INFO: removing [llength $stacked_taps] filltie cell(s) on top of an endcap"
+if {[llength $stacked_taps] > 0} { remove_cells [add_to_collection {} $stacked_taps] }
+
 # Cell pairs in neighbouring rows that break a base-layer rule (DF.6_5V): move one cell, before the fillers.
 source [file dirname [info script]]/lib/drc_eco.tcl
 drc_eco_move_cells [file join [pwd] drc_eco_place] {DF.6_*}
@@ -89,6 +104,10 @@ connect_pg_net -automatic
 
 # DF.13 / DF.14 that the fillers make: the decap fillers under a marker become plain fillers
 drc_eco_swap_fillcaps [file join [pwd] drc_eco_fill]
+# The swap can leave an endcap or a tap with only plain fillers within 15 um (DF.14_5V, two endcaps east of the
+# lower-right SRAM in the Dec 2026 tile). Those go too.
+remove_orphan_taps "ref_name =~ *filltie* || ref_name =~ *endcap*" $TAP_DEVICE_DISTANCE "taps or endcaps left after the fillcap swap"
+connect_pg_net -automatic
 
 route_detail -incremental true
 

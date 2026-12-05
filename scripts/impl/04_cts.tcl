@@ -38,7 +38,20 @@ set_lib_cell_purpose -include cts [get_lib_cells $CTS_CELLS]
 set_app_options -name clock_opt.flow.enable_clock_power_recovery      -value false
 set_app_options -name cts.optimize.enable_area_recovery_in_local_skew -value false
 
+# The clk_i port is the output of an input pad (pad_clk_i/Y, 0.5 pF limit in the chip). With an ideal port, CTS hung
+# 36 clock gates and 3 inverters directly on it (Dec 2026 tile: 0.84 pF on the pad, fanout 40 in the chip STA). A weak
+# driver and a load limit make CTS buffer the root.
+foreach s [get_attribute [get_scenarios] -name name] {
+  current_scenario $s
+  set_driving_cell -lib_cell gf180mcu_fd_sc_mcu7t5v0__clkbuf_2 -pin Z [get_ports clk_i]
+  set_max_capacitance 0.2 [get_ports clk_i]
+  set_max_fanout 4 [get_ports clk_i]
+}
+
 clock_opt
+
+set CLK_LOADS [get_pins -quiet -leaf -of_objects [get_nets -of_objects [get_ports clk_i]] -filter "direction == in"]
+puts "INFO: clk_i port drives [sizeof_collection $CLK_LOADS] pin(s): [lsort -unique [get_attribute [get_cells -of_objects $CLK_LOADS] ref_name]]"
 
 set ACTIVE_STEP "04_cts"
 source [file dirname [info script]]/lib/reporting.tcl

@@ -190,6 +190,17 @@ foreach_in_collection macro $all_macros {
     }
 }
 
+# The SRAM edge strips (auto_generate_blockage*, too narrow for a channel) are soft blockages: the placer keeps out,
+# but CTS and the legalizer do not. Their rails go below (no Metal4 strap reaches them), so a cell there has no
+# power: the clk_i input buffer landed in the west strip in the Dec 2026 tile (LVS: floating VDD). A hard blockage
+# over each strip keeps every cell out, endcaps, taps and fillers included.
+set n 0
+foreach_in_collection blk [get_placement_blockages -quiet auto_generate_blockage*] {
+    create_placement_blockage -type hard -boundary [get_attribute $blk bbox] -name sram_strip_$n
+    puts "INFO: hard placement blockage sram_strip_$n over [get_attribute $blk bbox]"
+    incr n
+}
+
 # Boundary and tap cells
 set BOUNDARY_CELL [get_lib_cells *mcu${STDCELL_TRACK_SIZE}t5v0__endcap]
 set TAP_CELL      [get_lib_cells *mcu${STDCELL_TRACK_SIZE}t5v0__filltie]

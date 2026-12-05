@@ -83,9 +83,11 @@ def unconstrained_endpoints(sta_dir):
 
 def lec_failing_points(run):
     for line in read_lines(run + "/lec_fm/report_verification_status.rpt"):
-        failing = re.match(r"Failing \(not equivalent\) *(\d*)", line)
-        if failing:
-            return failing.group(1)
+        # The row has one count per point type (BBPin, Loop, BBNet, Cut, Port, DFF, LAT) and TOTAL last. The first
+        # column is BBPin: it read 0 while 32 DFF points failed (v1.1 and Dec 2026 runs).
+        if re.match(r"Failing \(not equivalent\)", line):
+            counts = re.findall(r"\d+", line)
+            return counts[-1] if counts else "n/a"
     return "n/a"
 
 

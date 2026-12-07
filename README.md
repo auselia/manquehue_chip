@@ -36,6 +36,7 @@ make fpga                 # the ZedBoard bitstream (Vivado)
 | `flists/` | file lists for FC, simulation and FPGA |
 | `scripts/` | the FC steps `01_read_rtl` to `06_finish`, then one folder per stage: `signoff/`, `sim/`, `fpga/`, `release/` |
 | `sim/` | test benches (`tb/`), models, firmware (`sw/`, one library in `sw/lib/`), FFT reference |
+| `docs/` | `limits.md`: clock, pin, watchdog limits and the waivers of this build |
 | `work/`, `outputs/` | FC library and tool files, the runs and their check results (not in git) |
 
 Each stage folder has a short README. A check writes `outputs/<run>/checks/<check>/summary.txt`, and `make report`

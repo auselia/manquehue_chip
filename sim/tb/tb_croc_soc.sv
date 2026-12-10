@@ -27,11 +27,14 @@ module tb_croc_soc #(
   logic jtag_tdi;
   logic jtag_tdo;
 
-  logic uart_rx;
+  // board jump wires (+board), see below
+  logic board = 1'b0;
+  initial board = $test$plusargs("board");
+  logic                 uart_rx_vip, uart_rx_b, afe_irq_b, spi_sd_in_b, rf_dio0_b;
+  logic [GpioCount-1:0] gpio_in_vip, gpio_in_b, gpio_drv;
   logic uart_tx;
 
   // Signals partially controlled by the VIP
-  logic [GpioCount-1:0] gpio_in;
   // I2C bus: open drain with pull-ups (wired AND). The target model (sim/models/i2c_target_model.v) is a
   // register-pointer device at address 0x50. It never stretches the clock, so only croc drives SCL.
   logic i2c_scl_oe, i2c_sda_oe, i2c_tgt_sda_oe;
@@ -88,11 +91,11 @@ module tb_croc_soc #(
     .jtag_tms_o    ( jtag_tms    ),
     .jtag_tdi_o    ( jtag_tdi    ),
     .jtag_tdo_i    ( jtag_tdo    ),
-    .uart_rx_o     ( uart_rx     ),
+    .uart_rx_o     ( uart_rx_vip ),
     .uart_tx_i     ( uart_tx     ),
     .gpio_out_en_i ( gpio_out_en ),
     .gpio_out_i    ( gpio_out    ),
-    .gpio_in_o     ( gpio_in     )
+    .gpio_in_o     ( gpio_in_vip )
   );
 
   // QSPI flash (sim/models/spi_flash_model.v) on chip select 0. +flash=<hex> loads an image (objcopy -O verilog,
@@ -160,13 +163,13 @@ module tb_croc_soc #(
     .jtag_tdo_o    ( jtag_tdo    ),
     .jtag_tms_i    ( jtag_tms    ),
     .jtag_trst_ni  ( jtag_trst_n ),
-    .uart_rx_i     ( uart_rx     ),
+    .uart_rx_i     ( uart_rx_b   ),
     .uart_tx_o     ( uart_tx     ),
     .i2c_scl_i     ( i2c_scl     ),
     .i2c_scl_oe_o  ( i2c_scl_oe  ),
     .i2c_sda_i     ( i2c_sda     ),
     .i2c_sda_oe_o  ( i2c_sda_oe  ),
-    .gpio_i        ( gpio_in     ),
+    .gpio_i        ( gpio_in_b   ),
     .gpio_o        ( gpio_out    ),
     .gpio_out_en_o ( gpio_out_en ),
 
@@ -178,11 +181,11 @@ module tb_croc_soc #(
 
     .spi_sck_o     ( spi_sck      ),
     .spi_sd_o      ( spi_sd_o     ),
-    .spi_sd_i      ( spi_sd_in    ),
+    .spi_sd_i      ( spi_sd_in_b  ),
     .spi_cs0_o     ( adc_csn      ),
     .spi_cs1_o     ( rf_csn       ),
-    .afe_irq_i     ( adc_wake_n   ),
-    .rf_dio0_i     ( rf_dio0      ),
+    .afe_irq_i     ( afe_irq_b    ),
+    .rf_dio0_i     ( rf_dio0_b    ),
     .rf_rstn_o     ( rf_rstn      )
   );
 
@@ -293,6 +296,27 @@ module tb_croc_soc #(
     for (int k = 0; k < i_rf_model.last_tx_len && k < 32; k++) $write(" %02h", i_rf_model.last_tx[k]);
     $display("");
   end
+
+  // +board: the jumper wires of the ZedBoard pin test (sim/sw/fpga_bringup/README.md, section "v1.2 bench") in place
+  // of the VIP loopback and the device models: GPIO 0-1 and 2-3, SW0..2 = 1 0 1 on GPIO 4..6, UART TX to RX, MOSI to
+  // MISO (JB4-JB7), ADC CS to ADC SDO (JD7-JD9: MISO reads 0 while the ADC CS is low, as the FPGA top selects the ADC
+  // SDO then), radio CS to DIO0 (JB8-JB10), radio reset to WAKE_N (JB9-JD4). An undriven GPIO pad reads 0 (pull-down).
+  assign gpio_drv = gpio_out_en & gpio_out;
+  always_comb begin
+    gpio_in_b = gpio_in_vip;
+    if (board) begin
+      gpio_in_b    = '0;
+      gpio_in_b[0] = gpio_drv[1] | gpio_drv[0];
+      gpio_in_b[1] = gpio_drv[0] | gpio_drv[1];
+      gpio_in_b[2] = gpio_drv[3] | gpio_drv[2];
+      gpio_in_b[3] = gpio_drv[2] | gpio_drv[3];
+      if (GpioCount > 6) gpio_in_b[6:4] = 3'b101;
+    end
+  end
+  assign uart_rx_b   = board ? uart_tx : uart_rx_vip;
+  assign afe_irq_b   = board ? rf_rstn : adc_wake_n;
+  assign spi_sd_in_b = board ? (adc_csn ? spi_sd_o : 1'b0) : spi_sd_in;
+  assign rf_dio0_b   = board ? rf_csn : rf_dio0;
 
   /////////////////
   //  Testbench  //

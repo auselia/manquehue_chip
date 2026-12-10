@@ -2,6 +2,7 @@
 // set as an output (rtl/gpio/gpio.sv: sync_in = in & is_input), so the LEDs are the GPIO check: watch them.
 // Expect "STEP0 OK" and LD0/LD1 blinking in turn 5 times. LD3 is on (reset released), LD7 blinks (heartbeat).
 #include "bringup.h"
+#include "config.h"
 int main() {
     fail = 0;                                              // .bss is not cleared by the SRAM crt0: no stale value
     uart_init();
@@ -18,9 +19,11 @@ int main() {
     uint32_t dm = MTIME - m0, dc = mcycle() - c0;
     kv("mcycle", dc); kv("mtime", dm);
     check(1, dc >= CLK_HZ / 2, "mcycle");
-    // one mtime tick every 610 cycles (20 MHz / 610 = 32.787 kHz). Accept 12.5 %. No multiplier or divider in
-    // croc (rv32i): 610 = 512 + 64 + 32 + 2.
-    uint32_t p = (dm << 9) + (dm << 6) + (dm << 5) + (dm << 1), e = p > dc ? p - dc : dc - p;
+    // one mtime tick every CLK_HZ / 32768 cycles (610 at 20 MHz, 488 at 16 MHz). Accept 12.5 %. Shift and add: the
+    // libgcc of this toolchain does not link with rv32ic, and croc has no multiplier.
+    uint32_t p = 0, k = TB_FREQUENCY / 32768u;              // the real clock, also in the short simulation build
+    for (uint32_t a = dm; k; k >>= 1, a <<= 1) if (k & 1u) p += a;
+    uint32_t e = p > dc ? p - dc : dc - p;
     check(2, e < (dc >> 3), "mtime rate");
     return finish("STEP0");
 }

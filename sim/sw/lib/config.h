@@ -22,7 +22,9 @@
 #define USER_ROM_BASE_ADDR  0x20000000
 
 // Frequencies
-#define TB_FREQUENCY        20000000
+#ifndef TB_FREQUENCY
+#define TB_FREQUENCY        20000000 // the ZedBoard 16 MHz build sets -DTB_FREQUENCY=16000000
+#endif
 #define TB_BAUDRATE         115200
 
 // Peripheral configs

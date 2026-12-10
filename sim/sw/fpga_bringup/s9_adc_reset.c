@@ -25,6 +25,7 @@ int main() {
         for (;;) {}
     }
     COOKIE = 0;
+    fail = 0;                                              // .bss is not cleared by the SRAM crt0: no stale value
     put("STEP9 adc reset: run 2, after the reset\n");
     uint32_t ctrl = SPI(ADC_CTRL), st = SPI(ADC_STATUS), cnt = SPI(ADC_COUNT);
     kv("adc ctrl", ctrl); kv("adc status", st); kv("adc count", cnt);

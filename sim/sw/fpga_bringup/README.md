@@ -20,7 +20,7 @@ of the pins that the AFE board drives.
 
 | Step | Program | Runs from | Test | New hardware |
 |---|---|---|---|---|
-| 0 | `s0_hello` | SRAM | UART, GPIO on LD0/LD1 (read back through the pad), mcycle, 32.768 kHz mtime | J-Link, FTDI |
+| 0 | `s0_hello` | SRAM | UART, GPIO on LD0/LD1, mcycle, 32.768 kHz mtime | J-Link, FTDI |
 | 1 | `s1_fft` | SRAM | FFT on a tone at bin 36 in SRAM | none |
 | 2 | `s2_qspi` | SRAM | flash JEDEC ID, erase, program, read, stores, QE bit, both PSRAMs single and quad | QSPI Pmod |
 | 2b | `s2b_flasher` | SRAM | PSRAM A -> flash, read back (used by steps 3 to 6) | none |
@@ -29,6 +29,12 @@ of the pins that the AFE board drives.
 | 5 | `s5_adc_fft` | flash | ADC block, FFT, features (5 blocks) | none new |
 | 6 | `s6_adc_fft_lora` | flash | ADC block, FFT, features sent over LoRa (5 blocks) | none new |
 | 7 | `s7_event` | flash | WAKE_N-triggered capture, FFT per block (BAND_OK, DECAY), envelope features | AFE v1, a signal |
+| 10 | `s10_pins` | SRAM | 7 GPIO pads, edge status, pin mux of the dedicated pins | v1.2 jumpers (section 10) |
+| 11 | `s11_uart_rx` | SRAM | UART receive, RX interrupt at the trigger level, character timeout | jumper JB1-JB2 |
+| 12 | `s12_pwm` | SRAM | 4 PWM channels (period, duty, polarity), half bridge, 1 kHz phases for the AD2 | v1.2 jumpers, AD2 |
+| 13 | `s13_wdt` | flash | watchdog: count, kick, wrong key, lock, reset, status after the reset | none new |
+| 14 | `s14_i2c` | flash | I2C scan and device checks at 100 and 400 kHz | an I2C module on JD2/JD3 |
+| 15 | `s15_gpio_cs` | flash | SPI with a GPIO chip select (rf_spi NO_CS + GPIO 15) | Heltec bridge (section 9) |
 
 ## 1. Where every croc port goes
 
@@ -49,7 +55,7 @@ All Pmods are 3.3 V (bank 13). Pmod pins 5 and 11 are GND, 6 and 12 are 3.3 V. P
 | `jtag_trst_ni` | in | J-Link nTRST | JA7 | AB11 | pull-up |
 | | | J-Link VTref / GND | JA6 / JA5 | | |
 | `uart_tx_o` | out | UART receiver (AD2 DIO 0) | JB1 | W12 | **113636** 8N1 (115200 receivers read it), see section 7 |
-| `uart_rx_i` | in | (not used by the steps) | JB2 | W11 | |
+| `uart_rx_i` | in | jumper from JB1 (step 11) | JB2 | W11 | |
 | `qspi_csn_o[0]` | out | flash CS | JC1 | AB7 | QSPI Pmod (TinyTapeout), plugs in directly |
 | `qspi_sd[0]` | io | SD0 / MOSI | JC2 | AB6 | |
 | `qspi_sd[1]` | io | SD1 / MISO | JC3 | Y4 | |
@@ -69,7 +75,10 @@ All Pmods are 3.3 V (bank 13). Pmod pins 5 and 11 are GND, 6 and 12 are 3.3 V. P
 | `spi_sck_o` | out | AFE SCLK | JD10 | U5 | |
 | `afe_irq_i` | in | AFE WAKE_N | JD4 | V4 | pull-up (open drain). Also LD4 |
 | (none) | in | AFE BIG_N | JD1 | V7 | pull-up (open drain). Not a croc port: LD5 only |
-| `gpio[0]`, `gpio[1]` | io | LD0, LD1 | | T22, T21 | |
+| `gpio[0]` to `gpio[3]` | io | free Pmod pins (PWM 0 to 3) | JA8, JA9, JA10, JD8 | AB10, AB9, AA8, W5 | pull-down. LD0/LD1 show pads 0 and 1 |
+| `gpio[4]` to `gpio[6]` | in | SW0, SW1, SW2 | | F22, G22, H22 | switches only: an output reads back its own value |
+| `i2c_scl` | io | I2C module SCL | JD2 | W7 | open drain, pull-up |
+| `i2c_sda` | io | I2C module SDA | JD3 | V5 | open drain, pull-up |
 
 croc has one SPI master for the ADC and the radio, as on the chip. `rtl/fpga/croc_zedboard_top.sv` copies SCK to
 both Pmods and takes MISO from the ADC while the ADC CS is low, else from the radio.
@@ -272,3 +281,45 @@ fix, STEP9 OK after. On the board: `load.sh s9_adc_reset`, then load and run it 
 `reset halt` (needs an FPGA build with the fix). After a JTAG reset the PSRAM quad state of `qspi_cmd` is 0, while a
 PSRAM can still be in QPI mode (the same as after the external reset): software that uses quad mode must leave it
 before a reset.
+## 10. v1.2 bench: pins, PWM, watchdog, I2C (December 2026)
+
+Bitstream of branch `fpga/v1.2-bench` or later: 7 GPIO pads, I2C on JD2/JD3. JA8, JA9, JA10, JD2, JD3 and JD8 are
+the Pmod pins that the AFE v1 board leaves free (its pins 2, 8, 9 are not connected), but the AFE board covers JD:
+take it off for this section. Two bitstreams: 20 MHz (`work_fpga/`) and 16 MHz, the chip clock
+(`CROC_CLK_MHZ=16`, `work_fpga_16mhz/`). Build the steps for the 16 MHz bitstream with `CLK_MHZ=16 ./build.sh <step>`.
+The UART is then 111111 baud (divisor 9, 3.5 % below 115200): `BAUD=111111 python3 ad2_uart.py`.
+
+**Session 1 (steps 10 to 14):** no AFE board, no radio on JB. Jumper wires (female to female, or through a
+breadboard where the AD2 also connects):
+
+| Jumper | Signals | GPIO |
+|---|---|---|
+| JA8 - JA9 | pads 0 and 1 (PWM 0 and 1) | 0 - 1 |
+| JA10 - JD8 | pads 2 and 3 (PWM 2 and 3) | 2 - 3 |
+| JB1 - JB2 | UART TX - RX | 7 - 8 |
+| JB4 - JB7 | MOSI - MISO | 12 - 13 |
+| JD7 - JD9 | ADC CS - ADC SDO | 14 (the FPGA top takes MISO from JD9 while the ADC CS is low) |
+| JB8 - JB10 | radio CS - DIO0 | 15 - 17 |
+| JB9 - JD4 | radio reset - WAKE_N | 16 - 18 |
+
+Switches SW0, SW1, SW2 = on, off, on (`-DSW_EXPECT=<value>` for another pattern). AD2: DIO 0 on JB1 (UART), DIO 2 on
+JA8 and DIO 3 on JA10 (PWM), GND on JB5. I2C module (step 14): VCC on JD6 (3.3 V), GND on JD5, SCL on JD2, SDA on
+JD3. Use a 3.3 V module, or a 5 V module whose pull-ups go to its own 3.3 V regulator.
+
+**Session 2 (step 15 and the regression of steps 3 to 9):** take the jumpers off JB and JD, plug the AFE board in,
+wire the Heltec bridge as in section 9.
+
+Order and expected results:
+
+- `s10_pins`: `switches 00000005`, `STEP10 OK`.
+- `s11_uart_rx`: `bad bytes 00000000`, `IIR 3 4 0 00c1c4c1`, `IIR timeout 000000cc`, `STEP11 OK`. The AD2 also
+  shows the 16 test bytes and 5 more after the first line.
+- `s12_pwm`: four `period 000025e4` (9700 clocks), duties 18 (24), 48 (72), 30 (48), 49 (73) in hex, `both on
+  00000000`, then `PWM A` and `PWM B`, 10 s each: run `python3 ad2_pwm.py` in each phase (the expected values are in
+  its header), then `STEP12 OK`. Close `ad2_uart.py` first: one program at a time on the AD2.
+- `s13_wdt`: `WDT ARMED`, then the watchdog resets croc, the bootrom boots the step again: `WDT OK`.
+- `s14_i2c`: the addresses found at 100 and 400 kHz, each with its check, then `STEP14 OK`.
+- `s15_gpio_cs`: `sync word, hardware CS 00001424`, the same with the GPIO CS, `00003444` read back, `STEP15 OK`.
+
+The steps run in simulation with the jumper model of the test bench (`+board`, `sim/tb/tb_croc_soc.sv`), the I2C target
+model (address 0x50) and the SX1262 model: `scripts/sim/run_bringup_sim.sh`.

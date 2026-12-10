@@ -113,12 +113,29 @@ set_property PULLDOWN true [get_ports adc_sdo_i]
 set_property PULLUP true   [get_ports afe_wake_ni]
 set_property PULLUP true   [get_ports afe_big_ni]
 ## ------------------------------------------------------------------
-## GPIO -> LEDs (bank 33). croc_soc's GpioCount is now 2, so only LD0/LD1
-## are wired to the GPIO peripheral (e.g. for blink.c).
-## ------------------------------------------------------------------
-set_property PACKAGE_PIN T22 [get_ports {led_io[0]}]
-set_property PACKAGE_PIN T21 [get_ports {led_io[1]}]
-set_property IOSTANDARD LVCMOS33 [get_ports {led_io[*]}]
+## GPIO pads 0 to 3 (PWM 0 to 3): JA8, JA9, JA10, JD8. LD0/LD1 show pads 0 and 1 (bank 33)
+set_property PACKAGE_PIN AB10 [get_ports {gpio_io[0]}]
+set_property PACKAGE_PIN AB9  [get_ports {gpio_io[1]}]
+set_property PACKAGE_PIN AA8  [get_ports {gpio_io[2]}]
+set_property PACKAGE_PIN W5   [get_ports {gpio_io[3]}]
+set_property IOSTANDARD LVCMOS33 [get_ports {gpio_io[*]}]
+set_property PULLDOWN true [get_ports {gpio_io[*]}]
+set_property PACKAGE_PIN T22 [get_ports {led_gpio_o[0]}]
+set_property PACKAGE_PIN T21 [get_ports {led_gpio_o[1]}]
+set_property IOSTANDARD LVCMOS33 [get_ports {led_gpio_o[*]}]
+
+## GPIO pads 4 to 6: SW0, SW1, SW2 (bank 35, 1.8 V)
+set_property PACKAGE_PIN F22 [get_ports {sw_i[0]}]
+set_property PACKAGE_PIN G22 [get_ports {sw_i[1]}]
+set_property PACKAGE_PIN H22 [get_ports {sw_i[2]}]
+set_property IOSTANDARD LVCMOS18 [get_ports {sw_i[*]}]
+
+## I2C: JD2 (SCL), JD3 (SDA), open drain. The internal pull-ups are weak (tens of kOhm): enough for 100 kHz on a
+## short bus. Most I2C modules have their own 4.7 or 10 kOhm pull-ups
+set_property PACKAGE_PIN W7 [get_ports i2c_scl_io]
+set_property PACKAGE_PIN V5 [get_ports i2c_sda_io]
+set_property IOSTANDARD LVCMOS33 [get_ports {i2c_scl_io i2c_sda_io}]
+set_property PULLUP true [get_ports {i2c_scl_io i2c_sda_io}]
 
 set_property PACKAGE_PIN U22 [get_ports led2_o]
 set_property IOSTANDARD LVCMOS33 [get_ports led2_o]

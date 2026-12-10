@@ -66,16 +66,27 @@ module spi_flash_model #(
   // In RTL simulation both edges come in the same time step, so without this check the model accepts it.
   realtime t_sclk = -1.0e9, t_csrise = -1.0e9;
   integer  timing_errors = 0;
+  // A read (03, 0B, 6B, EB) does nothing at the CS rise, so there the edge is only a note: a reset of croc in the
+  // middle of an execute-in-place read (watchdog, sim/sw/flash/flash_wdt.c) ends the read this way.
+  function automatic bit is_read(input [7:0] c);
+    return c == 8'h03 || c == 8'h0B || c == 8'h6B || c == 8'hEB;
+  endfunction
   always @(sclk) if ($realtime > 0) begin
     if (csn === 1'b1 && $realtime - t_csrise < TcsNs) begin
-      timing_errors = timing_errors + 1;
-      $display("[FLASH] TIMING ERROR @%0t: SCLK edge %0.1f ns after the CS rise", $time, $realtime - t_csrise);
-      $error("SCLK edge at the CS rise");
+      if (is_read(cmd)) begin
+        $display("[FLASH] note @%0t: SCLK edge at the CS rise of a read (%02h), no effect", $time, cmd);
+      end else begin
+        timing_errors = timing_errors + 1;
+        $display("[FLASH] TIMING ERROR @%0t: SCLK edge %0.1f ns after the CS rise", $time, $realtime - t_csrise);
+        $error("SCLK edge at the CS rise");
+      end
     end
     t_sclk = $realtime;
   end
   always @(posedge csn) if ($realtime > 0) begin
-    if ($realtime - t_sclk < TcsNs) begin
+    if ($realtime - t_sclk < TcsNs && is_read(cmd)) begin
+      $display("[FLASH] note @%0t: SCLK edge at the CS rise of a read (%02h), no effect", $time, cmd);
+    end else if ($realtime - t_sclk < TcsNs) begin
       timing_errors = timing_errors + 1;
       $display("[FLASH] TIMING ERROR @%0t: SCLK edge %0.1f ns before the CS rise", $time, $realtime - t_sclk);
       $error("SCLK edge at the CS rise");

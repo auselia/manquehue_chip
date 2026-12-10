@@ -5,11 +5,12 @@
 # croc runs at 20 MHz, and uart_init rounds 20 MHz / (16 * 115200) = 10.85 to 11: 113636 baud, 1.4 % below
 # 115200, so a 115200 receiver reads it too. Images built before the rounding fix send at 125000 baud (divisor 10,
 # 8.0 us per bit): use BAUD = 125000 for those. Close the WaveForms app first: only one program can open the AD2.
+import os
 import sys
 import time
 from ctypes import cdll, c_int, c_double, byref, create_string_buffer
 
-BAUD = 113636
+BAUD = float(os.environ.get("BAUD", 113636))  # 16 MHz bitstream: BAUD=111111 (divisor 9)
 RX_DIO = 0
 TX_DIO = 1  # the SDK needs a TX pin: DIO 1, leave it unconnected
 
@@ -38,7 +39,7 @@ buf = create_string_buffer(8193)
 end = time.time() + secs if secs > 0 else None
 try:
     while end is None or time.time() < end:
-        time.sleep(0.05)
+        time.sleep(float(os.environ.get("POLL", 0.05)))
         dwf.FDwfDigitalUartRx(h, buf, c_int(8192), byref(n), byref(par))
         if n.value > 0:
             data = buf.raw[: n.value]

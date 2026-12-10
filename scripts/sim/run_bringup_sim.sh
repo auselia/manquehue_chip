@@ -8,6 +8,8 @@
 # Steps 0 to 2 run from the SRAM over JTAG. Steps 3 to 8 take the whole board path: the flasher (JTAG, SRAM) copies
 # the step image from PSRAM A (preloaded, as OpenOCD does on the board) into the flash and jumps to it (-DBOOT, the
 # bootrom does that after BTNC). Steps 4 and 8 also run with the SX1262 model, at 1 MHz and at the board's 50 kHz.
+# The v1.2 bench steps 10 to 15 run with +board (the jumper wires of the bench, sim/tb/tb_croc_soc.sv) or with the
+# I2C target and SX1262 models.
 . "$(dirname "${BASH_SOURCE[0]}")/../utils/env.sh"
 cd "$REPO" || exit 1
 export PATH=$VERILATOR_BIN:$PATH
@@ -39,11 +41,12 @@ simulate() {
   echo "$name: ${result:-no result} ($(( $(date +%s) - start )) s)" >> "$summary_file"
 }
 
-# flash_step <name> <step> <plusargs>: the flasher writes the step into the flash, then the step runs from there
+# flash_step <name> <step> <plusargs> [result pattern]: the flasher writes the step into the flash, then the step runs
+# from there
 flash_step() {
   local name=$1 step=$2
   local plusargs="+psram0=$images/$step.psram.hex $3"
-  simulate "$name" "$images/s2b_flasher.hex" "$plusargs" "STEP[3-8]"
+  simulate "$name" "$images/s2b_flasher.hex" "$plusargs" "${4:-STEP([3-9]|1[0-9])}"
   echo "  $(grep -aE "FLASH WRITE" "$out/$name.sim.log" | grep -aE "OK|FAIL" | tail -1 | sed "s/.*UART\] //")" >> "$summary_file"
   grep -a "^\[SX1262\] summary" "$out/$name.sim.log" | sed "s/^/  /" >> "$summary_file"
 }
@@ -65,6 +68,20 @@ flash_step s5_adc_fft s5_adc_fft "+adc_tone=36"
 flash_step s6_adc_fft_lora s6_adc_fft_lora "+adc_tone=36"
 flash_step s4_sx1262 s4_sx1262 "+adc_tone=36 +rf=sx1262"
 flash_step s8_event_lora s8_event_lora "+adc_tone=36 +rf=sx1262 +adc_wake_frame=3000"
+
+# v1.2 bench. Step 11 keeps the real CLK_HZ: its waits are UART character times.
+if ! build_steps "s10_pins $short" "s11_uart_rx" "s12_pwm $short" "s13_wdt $short" "s14_i2c $short" \
+    "s15_gpio_cs $short -DSX_CLKDIV=9u"; then
+  echo "build v1.2 bench FAIL" >> "$summary_file"
+  echo DONE >> "$summary_file"
+  exit 1
+fi
+simulate s10_pins "$images/s10_pins.hex" "+board" "STEP10"
+simulate s11_uart_rx "$images/s11_uart_rx.hex" "+board" "STEP11"
+simulate s12_pwm "$images/s12_pwm.hex" "+board" "STEP12"
+flash_step s13_wdt s13_wdt "" "WDT"
+flash_step s14_i2c s14_i2c ""
+flash_step s15_gpio_cs s15_gpio_cs "+rf=sx1262"
 
 # The same two steps at the board SCLK of 50 kHz (SX_CLKDIV 199, the default of sx1262.h), the rate of the Heltec bridge
 if ! build_steps "s4_sx1262 $short" "s8_event_lora $short -DNEV=1"; then

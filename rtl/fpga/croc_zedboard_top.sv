@@ -20,12 +20,18 @@
 //                              sd[3:0] on JC3_P/JC3_N/JC4_P/JC4_N)
 //   SPI bus       -> Pmod JD (SCK, MOSI, MISO on JD1..JD3, shared by the SX1276 radio and the ADS7057 ADC as on the
 //                             chip). JD4 radio NSS, JD7 radio RESET, JD8 radio DIO0, JD9 ADC CS, JD10 AFE WAKE_N
-//   GPIO[1:0]     -> LD0/LD1 (croc_soc's GpioCount default is now 2 -- wire
-//                             these as outputs in software, e.g. for blink.c)
+//   GPIO[3:0]     -> JA8, JA9, JA10, JD8 (the PWM pads), also shown on LD0/LD1 (pads 0 and 1)
+//   GPIO[6:4]     -> SW0..SW2 (inputs; an enabled output reads back its own value, as a chip pad)
+//   I2C SCL/SDA   -> JD2/JD3, open drain with pull-ups
+//   JA8..10, JD2, JD3, JD8 are the Pmod pins left free by the AFE v1 board (its pins 2, 8, 9 are not connected)
 //   status_o      -> LD2 (bonus "core busy" indicator, not requested but
 //                          free -- remove if LD2 is needed for something else)
 
-module croc_zedboard_top (
+module croc_zedboard_top #(
+  // croc clock: 20 (default) or 16 (the chip clock). The MMCM gives 1000 MHz / (1000 / ClkMhz), ref_clk_i about
+  // 32.8 kHz in both cases.
+  parameter int unsigned ClkMhz = 20
+) (
   // 100 MHz onboard oscillator (GCLK)
   input  wire clk_100mhz_i,
   // Center pushbutton, active-high, async system reset
@@ -63,8 +69,15 @@ module croc_zedboard_top (
   input  wire afe_wake_ni,   // JD4 (board pin 10): WAKE_N, open drain, active low
   input  wire afe_big_ni,    // JD1 (board pin 7): BIG_N, open drain, active low. Not a croc port: LED only
 
-  // GPIO -- LEDs (croc_soc's GpioCount is 2, so only two pins available)
-  inout  wire [1:0] led_io,  // LD0, LD1
+  // GPIO pads 0 to 3 (PWM 0 to 3) -- JA8, JA9, JA10, JD8
+  inout  wire [3:0] gpio_io,
+  // GPIO pads 4 to 6 -- SW0, SW1, SW2
+  input  wire [2:0] sw_i,
+  // I2C -- JD2 (SCL), JD3 (SDA), open drain
+  inout  wire       i2c_scl_io,
+  inout  wire       i2c_sda_io,
+  // LD0, LD1: the levels of GPIO pads 0 and 1
+  output wire [1:0] led_gpio_o,
 
   // Bonus core-alive indicator
   output wire led2_o,
@@ -72,7 +85,9 @@ module croc_zedboard_top (
   output wire [7:3] led_o
 );
 
-  localparam int unsigned GpioCount = 2;
+  localparam int unsigned GpioCount = 7;                  // as croc_soc of the chip
+  localparam real         MmcmDiv   = 1000.0 / ClkMhz;   // 50.0 or 62.5
+  localparam int unsigned RefHalf   = ClkMhz * 1000000 / 65536 - 1;  // ref_clk_i half period - 1: 304 or 243
 
   // ---------------------------------------------------------------------
   // Clock generation: 100 MHz onboard osc -> 20 MHz croc system clock
@@ -84,7 +99,7 @@ module croc_zedboard_top (
     .CLKFBOUT_MULT_F    ( 10.0        ),
     .CLKFBOUT_PHASE     ( 0.0         ),
     .CLKIN1_PERIOD      ( 10.0        ),  // 100 MHz
-    .CLKOUT0_DIVIDE_F   ( 50.0        ),  // 1000 MHz VCO / 50 = 20 MHz
+    .CLKOUT0_DIVIDE_F   ( MmcmDiv     ),  // 1000 MHz VCO / 50 = 20 MHz, / 62.5 = 16 MHz
     .CLKOUT0_DUTY_CYCLE ( 0.5         ),
     .CLKOUT0_PHASE      ( 0.0         ),
     .DIVCLK_DIVIDE      ( 1           ),
@@ -131,18 +146,29 @@ module croc_zedboard_top (
   // ---------------------------------------------------------------------
   // GPIO tri-state buffers
   //   bit convention (matches croc_soc gpio_out_en_o): 0 = input, 1 = output
-  //   [1:0] -> LEDs LD0/LD1 (drive as outputs in software)
+  //   [3:0] -> Pmod pins, [6:4] -> switches (an enabled output reads its own value, as a chip pad does)
   // ---------------------------------------------------------------------
   logic [GpioCount-1:0] gpio_i, gpio_o, gpio_out_en;
 
-  for (genvar i = 0; i < GpioCount; i++) begin : gen_iobuf_led
-    IOBUF i_iobuf_led (
+  for (genvar i = 0; i < 4; i++) begin : gen_iobuf_gpio
+    IOBUF i_iobuf_gpio (
       .O  ( gpio_i[i]        ),
-      .IO ( led_io[i]        ),
+      .IO ( gpio_io[i]       ),
       .I  ( gpio_o[i]        ),
       .T  ( ~gpio_out_en[i]  )
     );
   end
+  for (genvar i = 4; i < GpioCount; i++) begin : gen_sw_gpio
+    assign gpio_i[i] = gpio_out_en[i] ? gpio_o[i] : sw_i[i-4];
+  end
+  assign led_gpio_o = gpio_i[1:0];
+
+  // ---------------------------------------------------------------------
+  // I2C: open drain. croc_soc pulls the line low when *_oe_o is 1, the pull-up gives the high level
+  // ---------------------------------------------------------------------
+  logic i2c_scl_in, i2c_scl_oe, i2c_sda_in, i2c_sda_oe;
+  IOBUF i_iobuf_scl ( .O ( i2c_scl_in ), .IO ( i2c_scl_io ), .I ( 1'b0 ), .T ( ~i2c_scl_oe ) );
+  IOBUF i_iobuf_sda ( .O ( i2c_sda_in ), .IO ( i2c_sda_io ), .I ( 1'b0 ), .T ( ~i2c_sda_oe ) );
 
   // ---------------------------------------------------------------------
   // QSPI tri-state buffers (sio[3:0])
@@ -159,7 +185,7 @@ module croc_zedboard_top (
   end
 
   // ---------------------------------------------------------------------
-  // Reference clock: about 32.768 kHz (20 MHz / 610), as the crystal of the chip's ref_clk_i pad. croc_soc samples
+  // Reference clock: about 32.768 kHz (20 MHz / 610, 16 MHz / 488), as the crystal of the chip's ref_clk_i pad. croc_soc samples
   // ref_clk_i with clk_i in a synchronizer (CLINT mtime). Driving it with clk_20mhz itself made the clock the data
   // of that synchronizer (a hold violation, and an unreliable mtime).
   // ---------------------------------------------------------------------
@@ -169,7 +195,7 @@ module croc_zedboard_top (
     if (!rst_ni) begin
       ref_cnt_q <= '0;
       ref_clk_q <= 1'b0;
-    end else if (ref_cnt_q == 9'd304) begin
+    end else if (ref_cnt_q == 9'(RefHalf)) begin
       ref_cnt_q <= '0;
       ref_clk_q <= ~ref_clk_q;
     end else begin
@@ -200,7 +226,7 @@ module croc_zedboard_top (
   assign led_o[4] = ~afe_wake_ni;
   assign led_o[5] = ~afe_big_ni;
   assign led_o[6] = rf_dio0_i;
-  assign led_o[7] = beat_q[23];   // about 0.6 s period at 20 MHz
+  assign led_o[7] = beat_q[23];   // about 0.8 s period at 20 MHz, 1 s at 16 MHz
 
   // ---------------------------------------------------------------------
   // croc_soc
@@ -226,11 +252,10 @@ module croc_zedboard_top (
     .uart_rx_i      ( uart_rx_i    ),
     .uart_tx_o      ( uart_tx_o    ),
 
-    // I2C not on the board yet (v1.1 step 7 adds the Pmod pins): idle lines
-    .i2c_scl_i      ( 1'b1         ),
-    .i2c_scl_oe_o   (              ),
-    .i2c_sda_i      ( 1'b1         ),
-    .i2c_sda_oe_o   (              ),
+    .i2c_scl_i      ( i2c_scl_in   ),
+    .i2c_scl_oe_o   ( i2c_scl_oe   ),
+    .i2c_sda_i      ( i2c_sda_in   ),
+    .i2c_sda_oe_o   ( i2c_sda_oe   ),
 
     .qspi_clk_o     ( qspi_clk_o   ),
     .qspi_sd_o      ( qspi_sd_o    ),

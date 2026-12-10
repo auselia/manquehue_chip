@@ -39,7 +39,7 @@ buf = create_string_buffer(8193)
 end = time.time() + secs if secs > 0 else None
 try:
     while end is None or time.time() < end:
-        time.sleep(0.05)
+        time.sleep(float(os.environ.get("POLL", 0.05)))
         dwf.FDwfDigitalUartRx(h, buf, c_int(8192), byref(n), byref(par))
         if n.value > 0:
             data = buf.raw[: n.value]

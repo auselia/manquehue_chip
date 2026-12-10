@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # SCPI to the Keysight MSOX4024A over LAN (socket port 5025).
 #   python3 scope.py "*IDN?" ":WGEN:FREQ?"     each argument is one command, a query (ending in ?) prints the answer
+import os
 import socket
 import sys
 
-HOST, PORT = "192.168.140.102", 5025
+HOST = os.environ.get("SCOPE_HOST", "192.168.140.102")  # 10 Dec 2026: 169.254.162.249, reached by an ssh tunnel
+PORT = int(os.environ.get("SCOPE_PORT", 5025))
 
 
 class Scope:
